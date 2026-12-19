@@ -3,7 +3,7 @@
 //! an unfilled draft can never pass T2.
 
 use super::discover::{parse_spec, spec_path_for};
-use crate::core::errors::{ErrorKind, QedError, QedResult};
+use crate::core::errors::QedResult;
 use serde::Serialize;
 use std::path::Path;
 
@@ -68,15 +68,7 @@ pub fn draft(root: &Path, source_file: &str, function: &str) -> QedResult<Draft>
             next: format!("{key} already has a spec entry in the file"),
         });
     }
-    let marker = "defineSpec({";
-    let at = text.find(marker).ok_or_else(|| {
-        QedError::new(
-            ErrorKind::SpecInvalid,
-            "could not find `defineSpec({` to add a draft to",
-        )
-        .at(&spec_file, None)
-    })?;
-    let insert_at = at + marker.len();
+    let insert_at = super::discover::functions_object_open(&spec_file, &text)?;
     let mut out = String::with_capacity(text.len() + 256);
     out.push_str(&text[..insert_at]);
     out.push('\n');

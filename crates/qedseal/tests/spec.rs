@@ -200,3 +200,20 @@ fn draft_creates_then_extends_a_spec_file() {
     let d3 = draft(root, "src/pricing.ts", "clamp").unwrap();
     assert!(d3.next.contains("already"));
 }
+
+#[test]
+fn draft_extends_a_spec_whatever_its_formatting() {
+    // The shape of the example fixture: defineSpec( and { on separate lines, plus options.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/pricing.qed.ts"), SPEC).unwrap();
+    let d = draft(root, "src/pricing.ts", "bulkDiscount").unwrap();
+    assert!(!d.created_file);
+    let s = spec_for_source(root, "src/pricing.ts").unwrap().unwrap();
+    assert_eq!(
+        s.functions.keys().collect::<Vec<_>>(),
+        ["applyDiscount", "bulkDiscount", "clamp"]
+    );
+    assert_eq!(s.num_runs, Some(1000), "the options argument is untouched");
+}

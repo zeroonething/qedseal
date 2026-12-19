@@ -154,6 +154,31 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
     })
 }
 
+/// Byte offset just after the `{` that opens defineSpec's first argument, so
+/// a draft entry can be inserted whatever the formatting around it.
+pub fn functions_object_open(file: &str, source: &str) -> QedResult<usize> {
+    let tree = tsparse::parse(source, file)?;
+    let call = find_define_spec(tree.root_node(), source).ok_or_else(|| {
+        QedError::new(ErrorKind::SpecInvalid, "no defineSpec(...) call found").at(file, None)
+    })?;
+    let args = call.child_by_field_name("arguments").ok_or_else(|| {
+        QedError::new(ErrorKind::SpecInvalid, "defineSpec has no arguments").at(file, None)
+    })?;
+    let mut cursor = args.walk();
+    let first = args
+        .named_children(&mut cursor)
+        .next()
+        .filter(|n| n.kind() == "object")
+        .ok_or_else(|| {
+            QedError::new(
+                ErrorKind::SpecInvalid,
+                "defineSpec's first argument must be an object literal",
+            )
+            .at(file, Some(tsparse::start_line(call)))
+        })?;
+    Ok(first.start_byte() + 1)
+}
+
 /// Read and parse the spec for a source file, if one exists in the working tree.
 pub fn spec_for_source(root: &Path, source_file: &str) -> QedResult<Option<SpecFile>> {
     let rel = spec_path_for(source_file);
