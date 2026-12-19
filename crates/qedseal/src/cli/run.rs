@@ -19,7 +19,15 @@ pub struct Args {
 }
 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
-    let result = run_ladder(&g.cwd, &RunOptions { base: args.base, worktree: args.worktree, step_timeout_ms: args.step_timeout_ms, settings: None })?;
+    let result = run_ladder(
+        &g.cwd,
+        &RunOptions {
+            base: args.base,
+            worktree: args.worktree,
+            step_timeout_ms: args.step_timeout_ms,
+            settings: None,
+        },
+    )?;
     emit(g, &result, || render(&result));
     Ok(exit_code_for(result.verdict))
 }
