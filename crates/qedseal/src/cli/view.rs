@@ -28,18 +28,32 @@ fn open_browser(url: &str) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(cmd).arg(url).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    let _ = std::process::Command::new(cmd)
+        .arg(url)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
     if let Some(out) = &args.html {
         let page = page_for(&g.cwd, &args.receipt, false)?;
         std::fs::write(out, page)?;
-        emit(g, &serde_json::json!({ "html": out.display().to_string() }), || format!("wrote {}", out.display()));
+        emit(
+            g,
+            &serde_json::json!({ "html": out.display().to_string() }),
+            || format!("wrote {}", out.display()),
+        );
         return Ok(0);
     }
     let viewer = Viewer::bind(&g.cwd, &args.receipt, args.port)?;
-    emit(g, &serde_json::json!({ "url": viewer.url }), || format!("viewing {} at {} (Ctrl-C to stop)", args.receipt.display(), viewer.url));
+    emit(g, &serde_json::json!({ "url": viewer.url }), || {
+        format!(
+            "viewing {} at {} (Ctrl-C to stop)",
+            args.receipt.display(),
+            viewer.url
+        )
+    });
     if !args.no_open && !g.json {
         open_browser(&viewer.url);
     }
