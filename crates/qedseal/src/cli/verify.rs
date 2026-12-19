@@ -22,14 +22,25 @@ pub struct Args {
 }
 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
-    let report = verify_receipt(&g.cwd, &args.receipt, &VerifyOptions { rerun: !args.no_rerun, trust_keys: args.trust_key, deps_from: args.deps_from })?;
+    let report = verify_receipt(
+        &g.cwd,
+        &args.receipt,
+        &VerifyOptions {
+            rerun: !args.no_rerun,
+            trust_keys: args.trust_key,
+            deps_from: args.deps_from,
+        },
+    )?;
     emit(g, &report, || {
         let mut s = format!(
             "{}\ncommit: {}\nsigner: {} (trusted by {})\nreceipt verdict: {}\n",
             report.summary, report.commit, report.signer, report.trusted_by, report.receipt_verdict
         );
         for d in &report.differences {
-            s.push_str(&format!("  differs: {} {}: receipt {} / re-run {}\n", d.function, d.what, d.receipt, d.rerun));
+            s.push_str(&format!(
+                "  differs: {} {}: receipt {} / re-run {}\n",
+                d.function, d.what, d.receipt, d.rerun
+            ));
         }
         s.push_str(&format!("verify: {}", report.verdict));
         s
