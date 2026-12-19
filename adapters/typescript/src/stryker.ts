@@ -30,10 +30,33 @@ export interface MutationInput {
 }
 
 /** Quote one argument for the shell Stryker's command runner uses (sh, or cmd.exe on Windows). */
-export function shellQuote(arg: string): string {
+export function shellQuote(arg: string, platform: NodeJS.Platform = process.platform): string {
   if (/^[A-Za-z0-9_./:=@%+,-]+$/.test(arg)) return arg;
-  if (process.platform === "win32") return `"${arg.replace(/"/g, '\\"')}"`;
+  if (platform === "win32") return quoteWindows(arg);
   return `'${arg.replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * Quote for the Windows argument parser (CommandLineToArgvW): backslashes are
+ * literal unless they precede a quote, so those runs and any trailing run are
+ * doubled, and quotes are escaped.
+ */
+function quoteWindows(arg: string): string {
+  let out = '"';
+  let backslashes = 0;
+  for (const ch of arg) {
+    if (ch === "\\") {
+      backslashes++;
+      continue;
+    }
+    if (ch === '"') {
+      out += "\\".repeat(backslashes * 2 + 1) + '"';
+    } else {
+      out += "\\".repeat(backslashes) + ch;
+    }
+    backslashes = 0;
+  }
+  return out + "\\".repeat(backslashes * 2) + '"';
 }
 
 function display(p: string): string {
@@ -169,7 +192,7 @@ export async function mutationStep(input: MutationInput): Promise<StepResult> {
     };
   }
 
-  const runnerCommand = (runner: string) => [runner, ...input.runnerArgs].map(shellQuote).join(" ");
+  const runnerCommand = (runner: string) => [runner, ...input.runnerArgs].map((a) => shellQuote(a)).join(" ");
 
   // What a person re-runs by hand: the same settings as CLI flags, no temp files.
   const command: RunCommand = {
