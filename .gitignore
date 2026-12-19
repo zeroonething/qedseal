@@ -1,0 +1,11 @@
+.ultraship/
+/target/
+node_modules/
+dist/
+coverage/
+.stryker-tmp/
+reports/
+.DS_Store
+
+# UltraShip: transient deploy/publish hook output
+.ultraship/products/*/evidence/
