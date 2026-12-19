@@ -34,25 +34,49 @@ pub struct ReceiptReport {
     pub next: String,
 }
 
-pub fn write_for_last_run(cwd: &Path, out: Option<&Path>, sarif: Option<&Path>) -> QedResult<ReceiptReport> {
+pub fn write_for_last_run(
+    cwd: &Path,
+    out: Option<&Path>,
+    sarif: Option<&Path>,
+) -> QedResult<ReceiptReport> {
     let root = git::toplevel(cwd)?;
     let last = last_run_path(&root);
-    let text = std::fs::read_to_string(&last).map_err(|_| QedError::new(ErrorKind::Usage, "there is no run to sign yet").next("qedseal run"))?;
+    let text = std::fs::read_to_string(&last).map_err(|_| {
+        QedError::new(ErrorKind::Usage, "there is no run to sign yet").next("qedseal run")
+    })?;
     let result: RunResult = serde_json::from_str(&text)?;
     let statement = build_statement(&root, &result, &now_rfc3339())?;
     let key = keys::load_or_create_receipt_key(&keys::keys_dir()?)?;
     let receipt = sign_local(&statement, &key)?;
-    let path = out.map(|p| if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) }).unwrap_or_else(|| receipt_path(&root, &result.head));
+    let path = out
+        .map(|p| {
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                cwd.join(p)
+            }
+        })
+        .unwrap_or_else(|| receipt_path(&root, &result.head));
     write_receipt(&path, &receipt)?;
     let sarif_path = match sarif {
         Some(p) => {
-            let p = if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) };
-            std::fs::write(&p, serde_json::to_string_pretty(&to_sarif(&statement.predicate.result))? + "\n")?;
+            let p = if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                cwd.join(p)
+            };
+            std::fs::write(
+                &p,
+                serde_json::to_string_pretty(&to_sarif(&statement.predicate.result))? + "\n",
+            )?;
             Some(p.display().to_string())
         }
         None => None,
     };
-    let rel = path.strip_prefix(&root).map(|p| p.display().to_string()).unwrap_or_else(|_| path.display().to_string());
+    let rel = path
+        .strip_prefix(&root)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| path.display().to_string());
     Ok(ReceiptReport {
         receipt: rel.clone(),
         commit: result.head.clone(),
@@ -61,7 +85,15 @@ pub fn write_for_last_run(cwd: &Path, out: Option<&Path>, sarif: Option<&Path>) 
         claims: result
             .claims
             .iter()
-            .map(|c| format!("{}/{} {} {}", c.tier.map_or("--".into(), |t| t.to_string()), c.spec_label, c.verdict, c.function.name))
+            .map(|c| {
+                format!(
+                    "{}/{} {} {}",
+                    c.tier.map_or("--".into(), |t| t.to_string()),
+                    c.spec_label,
+                    c.verdict,
+                    c.function.name
+                )
+            })
             .collect(),
         sarif: sarif_path,
         next: format!("anyone can re-check it with: qedseal verify {rel}"),
@@ -71,7 +103,10 @@ pub fn write_for_last_run(cwd: &Path, out: Option<&Path>, sarif: Option<&Path>) 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
     let report = write_for_last_run(&g.cwd, args.out.as_deref(), args.sarif.as_deref())?;
     emit(g, &report, || {
-        let mut s = format!("receipt: {}\ncommit: {}\nverdict: {}\nsigned by: {}", report.receipt, report.commit, report.verdict, report.signer);
+        let mut s = format!(
+            "receipt: {}\ncommit: {}\nverdict: {}\nsigned by: {}",
+            report.receipt, report.commit, report.verdict, report.signer
+        );
         for c in &report.claims {
             s.push_str(&format!("\n  {c}"));
         }
