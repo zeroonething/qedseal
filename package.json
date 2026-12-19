@@ -1,0 +1,13 @@
+{
+  "name": "qedseal-workspace",
+  "private": true,
+  "description": "npm workspace for the QEDseal TypeScript adapter and the example fixture's tooling. The Rust core lives in crates/qedseal.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "adapters/typescript"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {}
+}
