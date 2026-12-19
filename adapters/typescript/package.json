@@ -45,7 +45,7 @@
   },
   "dependencies": {
     "@stryker-mutator/core": "^10.1.1",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
