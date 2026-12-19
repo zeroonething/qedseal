@@ -1,0 +1,108 @@
+# Trust model
+
+QEDseal is built on one rule. A claim is never stronger than the evidence
+behind it, and the receipt says exactly how strong that evidence is. This page
+says what each part of a receipt proves, what it does not prove, and what you
+still have to trust.
+
+## Every claim is a pair
+
+A claim reads like `T2/S3`. The tier says how far up the ladder the function
+got. The spec label says how much a human stands behind the spec it was
+checked against. Read both halves. `T2/S1` means the properties held and the
+mutants died, but nobody approved those properties, so they may not say what
+you wanted.
+
+### Tiers (how far it got)
+
+| Tier | What passed | What it does not prove |
+| --- | --- | --- |
+| T0 | The project type-checks (`tsc --noEmit`) and the changed files pass the project's lint rules. | Anything about behaviour. |
+| T1 | The project's existing tests pass. | That the tests cover the change, or that they were any good. |
+| T2 | Every approved property held on generated inputs (fast-check, fixed seed), and mutation testing of the function's own lines killed at least the threshold of mutants (80% by default). | That the code is correct for inputs the properties do not describe, or for a different seed. Properties are tests over many inputs, not a proof. |
+| T3-T6 | Reserved for fuzzing and differential testing, bounded model checking and SMT, deductive proof, and kernel-checked proof. Not in 0.1.0. | |
+
+A tier is reached only when every step of it and of every tier below it was
+accepted. A skipped T2 (no approved spec) leaves the claim at T1.
+
+### Spec labels (who stands behind the spec)
+
+| Label | Meaning |
+| --- | --- |
+| S0 | No spec for the function. |
+| S1 | A spec exists but no human approved this exact version. Agent drafts are S1, and so is any spec edited after approval. |
+| S2 | A human recorded a review in a terminal, without signing it. |
+| S3 | A human approved this exact version and signed it with their approval key. |
+
+T2 runs only for S2 and S3 specs.
+
+### Verdicts
+
+`accepted` means the check ran and passed. `refused` means it ran and found a
+problem. `could-not-tell` means it did not finish (timeout, crash, missing tool,
+resource limit), and QEDseal never reports that as a pass or a failure. Exit
+codes are 0, 1 and 3, and 2 is a usage error.
+
+## Why an agent cannot approve its own spec
+
+There are two keys on a developer's machine.
+
+- The **receipt key** signs receipts. It is not encrypted, so an agent can
+  produce receipts unattended. A receipt signature says which machine ran the
+  checks and that the receipt was not changed afterwards. Nothing more.
+- The **approval key** signs spec approvals. It is encrypted with a passphrase
+  only the human knows, and `qedseal spec approve` unlocks it only in an
+  interactive terminal. The MCP server has no approval tool, and it marks its
+  own process so the approval code refuses there too.
+
+An approval binds the spec file's SHA-256 to the approval key. If anyone edits
+the spec afterwards, the hash no longer matches and the label drops to S1. A
+forged approval record fails the signature check. A signature by a key the
+repository does not trust as an approval key stays S1.
+
+The trusted approval keys live in `qedseal.config.json`, which is a file in the
+repository. An agent could add its own key there. QEDseal reports any new
+trusted approval key, a lower mutation threshold, a lower run count or a
+changed adapter command between base and head as a `config-weakened` finding,
+and that refuses the run.
+
+## Weakened evidence
+
+Between base and head QEDseal looks for tests that were deleted, removed or
+skipped (including a new `.only`), assertions that were removed or loosened,
+spec properties that were removed or changed, lower run counts, new `as any`,
+`as unknown as`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
+`eslint-disable`, a lower mutation score than the base commit's receipt, and
+weakened config. Any finding refuses the run. These are syntactic checks.
+A determined agent can find a weakening they do not cover, and reports of
+those are the most useful bug reports the project gets.
+
+## What `qedseal verify` checks
+
+1. The receipt is signed by a key that `qedseal.config.json` at the receipt's
+   commit trusts as a receipt key, or that you pass with `--trust-key`.
+2. The signature covers the whole statement (DSSE over the in-toto Statement).
+3. Every subject digest matches the file at that commit.
+4. Unless `--no-rerun` is given, it checks the commit out into a clean
+   worktree, installs dependencies (or links them with `--deps-from`), re-runs
+   the ladder with the receipt's own settings (seed, run count, threshold,
+   timeout), and compares every verdict, tier, label, mutation score and
+   weakening. Any difference refuses the receipt.
+
+## What you still trust
+
+- The tools themselves: TypeScript, ESLint, your test runner, fast-check and
+  Stryker, at the versions the receipt records.
+- That the spec says what you meant. QEDseal can show a human approved it. It
+  cannot show the human was right. Read the properties before approving them.
+- The repository's own `qedseal.config.json` at the receipt's commit, for which
+  receipt keys to trust. Pin a key with `--trust-key` when that matters.
+- The machine that signed the receipt. A receipt key on a compromised machine
+  signs whatever it is given, which is why `verify` re-runs the claims instead
+  of taking them on trust.
+- QEDseal itself. It is young and not audited. Please report anything that
+  makes a claim look stronger than it is (see SECURITY.md).
+
+QEDseal is an independent project. It was inspired by the small-kernel,
+re-check-everything design of Anthropic's AnTT proof checker, but it is not
+affiliated with Anthropic and contains none of its code.

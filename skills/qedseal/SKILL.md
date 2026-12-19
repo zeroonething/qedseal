@@ -1,0 +1,65 @@
+---
+name: qedseal
+description: Verify AI-written code changes with QEDseal before calling them done. Use whenever you change functions in a repository that has qedseal.config.json, when asked to verify, prove, check or seal a change, or when asked for a receipt. Runs the assurance ladder (types and lint, tests, approved properties plus mutation testing), catches weakened evidence, and signs a receipt anyone can re-check.
+---
+
+# QEDseal
+
+QEDseal turns "the agent says it works" into a signed receipt of what was
+actually checked. Every claim is a pair like `T2/S3`. The tier says how far up
+the ladder a function got. The spec label says how much a human stands behind
+the spec. Never report a change as verified without both.
+
+| Tier | Passed | Spec label | Meaning |
+| --- | --- | --- | --- |
+| T0 | types and lint | S0 | no spec |
+| T1 | existing tests | S1 | spec not approved by a human (your drafts are S1) |
+| T2 | approved properties hold and mutants die | S2 | reviewed by a human, unsigned |
+| | | S3 | approved and signed by a human |
+
+## The loop
+
+Use the MCP tools (`qedseal_*`) when the `qedseal mcp` server is connected,
+otherwise the CLI with `--json`.
+
+1. **Set up once.** If there is no `qedseal.config.json`, run `qedseal init --agents-md`
+   (or `qedseal_init`). Tell the human to run `qedseal init` once in their own
+   terminal too, to create their approval key.
+2. **Commit your change.** Receipts describe commits. For a quick look at
+   uncommitted work use `qedseal run --worktree`, which cannot become a receipt.
+3. **See what changed.** `qedseal scope --json` and `qedseal spec list --json`.
+4. **Specs.** For a changed function with no spec (S0), run
+   `qedseal spec draft --function <name>` and replace the placeholder in the
+   `*.qed.ts` file with fast-check properties that pin down what the function
+   must do: bounds, exact results on small inputs, relationships between
+   inputs and outputs, edge cases. Weak properties let mutants survive and T2
+   refuses. Then ask the human to approve it. You cannot approve specs. The
+   human runs `qedseal spec approve <spec-file>` in a terminal, with their
+   passphrase. Commit the spec and `.qedseal/approvals.json`.
+5. **Run the ladder.** `qedseal run --json` (or `qedseal_run`). Exit 0 is
+   accepted, 1 refused, 3 could not tell.
+6. **Fix what it says.** `qedseal_explain` lists each refused or unfinished
+   step with what to do. Fix the code, not the evidence. If mutants survived,
+   the spec is too weak. Propose stronger properties and ask the human to
+   re-approve.
+7. **Seal it.** `qedseal receipt --json` writes `.qedseal/receipts/<commit>.json`.
+   Report the receipt path, the overall verdict, and each claim's tier and spec
+   label. Anyone can re-check it with `qedseal verify <receipt>`.
+
+## Never weaken evidence
+
+QEDseal compares base and head and refuses the run if you delete or skip tests,
+add `.only`, remove or loosen assertions, change or remove approved properties,
+lower `numRuns`, the mutation threshold or other settings in
+`qedseal.config.json`, trust a new approval key, or add `as any`,
+`as unknown as`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` or
+`eslint-disable`. If a test or property is genuinely wrong, stop and ask the
+human. Do not change it to make the run pass.
+
+## Reporting
+
+- Say `T2/S3 accepted` or `T1/S0 accepted`, never just "verified" or "proven".
+- A could-not-tell verdict means a check did not finish. Report it as unknown
+  and say which step, never as a pass.
+- T2 means properties held on generated inputs and mutation testing passed. It
+  is strong evidence, not a mathematical proof. Say so when it matters.
