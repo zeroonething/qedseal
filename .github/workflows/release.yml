@@ -1,0 +1,398 @@
+name: release
+
+# A push to main releases the version in Cargo.toml, if it is not released yet.
+# Bump the version and the CHANGELOG on develop, merge develop into main, and
+# this workflow tags, builds the binaries, creates the GitHub release, and
+# publishes to npm (qedseal, @qedseal/cli-*, @qedseal/typescript) and crates.io.
+#
+# Every output is checked before it is made, so a push without a version bump
+# releases nothing and a rerun finishes a release that stopped half way. A
+# registry whose credential is not configured yet is skipped with a warning;
+# rerun the workflow once it is. Once the tag exists, everything is built from
+# the tagged commit, never from a newer main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  UA: qedseal-release (https://github.com/zeroonething/qedseal)
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      ref: ${{ steps.exists.outputs.ref }}
+      release: ${{ steps.exists.outputs.release }}
+      crate: ${{ steps.exists.outputs.crate }}
+      npm: ${{ steps.exists.outputs.npm }}
+      work: ${{ steps.exists.outputs.work }}
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::releases run only from main, not $GITHUB_REF"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version
+        id: version
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Cargo.toml version '$version' is not SemVer"
+            exit 1
+          fi
+          for f in npm/qedseal/package.json adapters/typescript/package.json; do
+            v=$(jq -r .version "$f")
+            if [[ "$v" != "$version" ]]; then
+              echo "::error::$f version '$v' is not the Cargo.toml version '$version'"
+              exit 1
+            fi
+          done
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+          } | tee -a "$GITHUB_OUTPUT"
+      - name: Which outputs already exist
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if sha=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}"); then
+            if ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+              echo "::error::tag $TAG ($sha) is not on main; delete it or bump the version"
+              exit 1
+            fi
+            echo "tag $TAG exists at $sha on main: building from it"
+            ref=$sha
+          else
+            ref=$GITHUB_SHA
+          fi
+          release=true
+          gh release view "$TAG" > /dev/null 2>&1 && release=false
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "https://crates.io/api/v1/crates/qedseal/$VERSION")
+          case "$code" in
+            200) crate=false ;;
+            404) crate=true ;;
+            *) echo "::error::crates.io answered HTTP $code"; exit 1 ;;
+          esac
+          npm=false
+          for pkg in qedseal @qedseal%2ftypescript @qedseal%2fcli-linux-x64; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "https://registry.npmjs.org/$pkg/$VERSION")
+            case "$code" in
+              200) ;;
+              404) npm=true ;;
+              *) echo "::error::the npm registry answered HTTP $code for $pkg"; exit 1 ;;
+            esac
+          done
+          work=false
+          [[ "$release$crate$npm" == *true* ]] && work=true
+          {
+            echo "ref=$ref"
+            echo "release=$release"
+            echo "crate=$crate"
+            echo "npm=$npm"
+            echo "work=$work"
+          } | tee -a "$GITHUB_OUTPUT"
+      - name: CHANGELOG starts with this version
+        if: steps.exists.outputs.work == 'true'
+        env:
+          REF: ${{ steps.exists.outputs.ref }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          heading=$(git show "$REF:CHANGELOG.md" | grep -m1 '^## \[' || true)
+          echo "CHANGELOG: $heading"
+          case "$heading" in
+            "## [$VERSION]"*) ;;
+            *) echo "::error::the first CHANGELOG.md section is not [$VERSION]"; exit 1 ;;
+          esac
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w @qedseal/typescript
+      - run: npm test -w @qedseal/typescript
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: rustfmt, clippy
+      - name: git identity for test repositories
+        run: |
+          git config --global user.name "qedseal-ci"
+          git config --global user.email "qedseal-ci@users.noreply.github.com"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo publish --dry-run --locked -p qedseal
+
+  # One binary per platform, each on a runner that can build it.
+  build:
+    needs: [plan, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { npm: linux-x64, target: x86_64-unknown-linux-musl, runner: ubuntu-24.04, exe: qedseal }
+          - { npm: linux-arm64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, exe: qedseal }
+          - { npm: darwin-arm64, target: aarch64-apple-darwin, runner: macos-latest, exe: qedseal }
+          - { npm: darwin-x64, target: x86_64-apple-darwin, runner: macos-latest, exe: qedseal }
+          - { npm: win32-x64, target: x86_64-pc-windows-msvc, runner: windows-latest, exe: qedseal.exe }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        shell: bash
+        run: |
+          rustup target add "${{ matrix.target }}"
+          cargo build --release --locked --target "${{ matrix.target }}" -p qedseal
+          mkdir -p out
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "out/${{ matrix.exe }}"
+          if [[ "${{ matrix.target }}" != x86_64-apple-darwin ]]; then
+            ./out/${{ matrix.exe }} --version
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.npm }}
+          path: out/${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # The tag on the planned commit, the release notes (CHANGELOG section, then
+  # contributors since the previous release), and the binaries with checksums.
+  release:
+    needs: [plan, test, build]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bin-*
+          path: bins
+      - name: Archives and checksums
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          mkdir -p assets
+          for d in bins/bin-*; do
+            platform=${d#bins/bin-}
+            name="qedseal-$VERSION-$platform"
+            if [[ "$platform" == win32-* ]]; then
+              (cd "$d" && zip -q "../../assets/$name.zip" qedseal.exe)
+            else
+              chmod +x "$d/qedseal"
+              tar -czf "assets/$name.tar.gz" -C "$d" qedseal
+            fi
+          done
+          (cd assets && sha256sum * > SHA256SUMS)
+          cat assets/SHA256SUMS
+      - name: Notes
+        id: notes
+        env:
+          REF: ${{ needs.plan.outputs.ref }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          highest=$( { git tag -l 'v[0-9]*' | grep -vF -e - | sed 's/^v//' || true; echo "$VERSION"; } | sort -V | tail -1)
+          latest=false
+          [[ "$PRERELEASE" == false && "$highest" == "$VERSION" ]] && latest=true
+          echo "latest=$latest" | tee -a "$GITHUB_OUTPUT"
+          awk '/^## \[/{n++; next} n==1 && !/^\[[^]]*\]:/' CHANGELOG.md > notes.md
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$REF^" 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            { echo; bash .github/contributors.sh section "$previous" "$REF"; } >> notes.md
+          fi
+          cat notes.md
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        with:
+          tag_name: ${{ needs.plan.outputs.tag }}
+          target_commitish: ${{ needs.plan.outputs.ref }}
+          name: ${{ needs.plan.outputs.tag }}
+          body_path: notes.md
+          prerelease: ${{ needs.plan.outputs.prerelease }}
+          make_latest: ${{ steps.notes.outputs.latest }}
+          files: assets/*
+
+  thank:
+    needs: [plan, release, npm, crate]
+    if: >-
+      always() && needs.plan.result == 'success'
+      && needs.plan.outputs.prerelease == 'false'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Thank contributors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/contributors.sh thank "${{ needs.plan.outputs.tag }}"
+
+  # Packs every npm package with no publish credential in reach.
+  npm-pack:
+    needs: [plan, build]
+    if: needs.plan.outputs.npm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bin-*
+          path: bins
+      - run: npm ci
+      - run: npm run build -w @qedseal/typescript
+      - run: node scripts/build-npm-platform-packages.mjs bins npm-out
+      - name: Pack
+        run: |
+          mkdir -p tarballs
+          for d in npm-out/*/; do (cd "$d" && npm pack --pack-destination ../../tarballs); done
+          (cd npm/qedseal && npm pack --pack-destination ../../tarballs)
+          npm pack -w @qedseal/typescript --pack-destination tarballs
+          ls -l tarballs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarballs
+          path: tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes with provenance: trusted publishing when set up on npmjs.com for
+  # this workflow, otherwise the NPM_TOKEN secret of the npm environment.
+  # Platform packages and the adapter go first, the qedseal wrapper last.
+  npm:
+    needs: [plan, release, npm-pack]
+    if: always() && needs.npm-pack.result == 'success' && needs.release.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g --ignore-scripts npm@11
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarballs
+          path: tarballs
+      - name: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          tag=latest
+          [[ "$PRERELEASE" == true ]] && tag=next
+          publish() {
+            local tgz=$1 name=$2
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "https://registry.npmjs.org/${name/\//%2f}/$VERSION")
+            if [[ "$code" == 200 ]]; then echo "$name@$VERSION is already published"; return 0; fi
+            if ! npm publish "./$tgz" --provenance --access public --tag "$tag"; then
+              if [[ -z "$NODE_AUTH_TOKEN" ]]; then
+                echo "::warning::npm publish of $name failed and no NPM_TOKEN is set. Create the @qedseal scope on npmjs.com, add NPM_TOKEN to the npm environment (or set up trusted publishing), then rerun this workflow."
+                exit 0
+              fi
+              exit 1
+            fi
+          }
+          for f in tarballs/qedseal-cli-*.tgz; do
+            name="@qedseal/$(basename "$f" | sed -E "s/^qedseal-(cli-[a-z0-9-]+)-$VERSION\.tgz$/\1/")"
+            publish "$f" "$name"
+          done
+          publish "tarballs/qedseal-typescript-$VERSION.tgz" "@qedseal/typescript"
+          publish "tarballs/qedseal-$VERSION.tgz" "qedseal"
+
+  # Trusted publishing when set up for the crate, otherwise the stored
+  # CARGO_REGISTRY_TOKEN of the crates-io environment.
+  crate:
+    needs: [plan, test, release]
+    if: always() && needs.plan.outputs.crate == 'true' && needs.test.result == 'success' && needs.release.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+        continue-on-error: true
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::warning::no crates.io token: set up trusted publishing for this workflow, or add CARGO_REGISTRY_TOKEN to the crates-io environment, then rerun this workflow"
+            exit 0
+          fi
+          cargo publish --locked -p qedseal

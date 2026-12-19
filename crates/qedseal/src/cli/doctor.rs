@@ -1,0 +1,165 @@
+//! `qedseal doctor`: what QEDseal sees on this machine and in this repository.
+
+use crate::adapter::AdapterClient;
+use crate::core::config::{CONFIG_FILE, KeyRole, config_path, load_config};
+use crate::core::errors::QedResult;
+use crate::core::output::{Globals, emit};
+use crate::core::types::ToolVersion;
+use crate::crypto::keys;
+use crate::scope::git;
+use serde::Serialize;
+
+#[derive(Debug, clap::Args)]
+pub struct Args {}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DoctorReport {
+    pub version: String,
+    pub signing_mode: String,
+    pub checks: Vec<Check>,
+    pub tools: Vec<ToolVersion>,
+}
+
+fn check(checks: &mut Vec<Check>, name: &str, ok: bool, detail: impl Into<String>) {
+    checks.push(Check {
+        name: name.into(),
+        ok,
+        detail: detail.into(),
+    });
+}
+
+pub fn doctor(cwd: &std::path::Path) -> DoctorReport {
+    let mut checks = Vec::new();
+    let mut tools = Vec::new();
+    let git_version = git::git(cwd, &["--version"]).map(|s| s.trim().to_string());
+    check(
+        &mut checks,
+        "git",
+        git_version.is_ok(),
+        git_version.unwrap_or_else(|e| e.message),
+    );
+    let root = git::toplevel(cwd);
+    check(
+        &mut checks,
+        "repository",
+        root.is_ok(),
+        root.as_ref()
+            .map(|r| r.display().to_string())
+            .unwrap_or_else(|e| e.message.clone()),
+    );
+    let dir = keys::keys_dir();
+    match &dir {
+        Ok(d) => {
+            let receipt = d.join(keys::RECEIPT_KEY_FILE).exists();
+            check(
+                &mut checks,
+                "receipt key",
+                receipt,
+                if receipt {
+                    format!("{}", d.join(keys::RECEIPT_KEY_FILE).display())
+                } else {
+                    "none yet; `qedseal init` creates it".into()
+                },
+            );
+            let approval = keys::approval_key_exists(d);
+            check(
+                &mut checks,
+                "approval key",
+                approval,
+                if approval {
+                    "present (passphrase-protected)".to_string()
+                } else {
+                    "none; run `qedseal init` in a terminal to create one".into()
+                },
+            );
+        }
+        Err(e) => check(&mut checks, "keys", false, e.message.clone()),
+    }
+    if let Ok(root) = &root {
+        if config_path(root).exists() {
+            match load_config(root) {
+                Ok(config) => {
+                    check(
+                        &mut checks,
+                        CONFIG_FILE,
+                        true,
+                        format!("adapter {}, base {}", config.adapter.id, config.base_ref),
+                    );
+                    let approvals = config.trusted(KeyRole::Approval).count();
+                    check(
+                        &mut checks,
+                        "trusted approval keys",
+                        approvals > 0,
+                        format!("{approvals}"),
+                    );
+                    match AdapterClient::spawn(root, &config) {
+                        Ok(mut a) => {
+                            match a.detect() {
+                                Ok(d) => {
+                                    check(&mut checks, "adapter", d.supported, d.reasons.join("; "))
+                                }
+                                Err(e) => check(&mut checks, "adapter", false, e.message),
+                            }
+                            if let Ok(v) = a.tool_versions() {
+                                tools = v;
+                            }
+                            a.shutdown();
+                        }
+                        Err(e) => check(
+                            &mut checks,
+                            "adapter",
+                            false,
+                            format!("{} ({})", e.message, e.next.unwrap_or_default()),
+                        ),
+                    }
+                }
+                Err(e) => check(&mut checks, CONFIG_FILE, false, e.message),
+            }
+        } else {
+            check(
+                &mut checks,
+                CONFIG_FILE,
+                false,
+                "not found; run `qedseal init`",
+            );
+        }
+    }
+    DoctorReport {
+        version: crate::VERSION.into(),
+        signing_mode: "local Ed25519 key".into(),
+        checks,
+        tools,
+    }
+}
+
+pub fn run(_args: Args, g: &Globals) -> QedResult<i32> {
+    let report = doctor(&g.cwd);
+    emit(g, &report, || {
+        let mut s = format!(
+            "qedseal {} (signing: {})",
+            report.version, report.signing_mode
+        );
+        for c in &report.checks {
+            s.push_str(&format!(
+                "\n  [{}] {}: {}",
+                if c.ok { "ok" } else { "--" },
+                c.name,
+                c.detail
+            ));
+        }
+        for t in &report.tools {
+            s.push_str(&format!("\n  tool {} {}", t.name, t.version));
+        }
+        s
+    });
+    Ok(0)
+}

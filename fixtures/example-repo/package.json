@@ -1,0 +1,23 @@
+{
+  "name": "qedseal-example-pricing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example TypeScript library used by QEDseal's tests: three pricing functions, example tests and a fast-check spec.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@qedseal/typescript": "0.1.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "fast-check": "^4.11.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

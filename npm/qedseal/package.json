@@ -1,0 +1,38 @@
+{
+  "name": "qedseal",
+  "version": "0.1.0",
+  "description": "Signed, re-checkable verification receipts for AI-written code: tiered evidence, honest labels, agent-first (CLI, MCP, Agent Skill).",
+  "license": "Apache-2.0",
+  "author": "Aakash Pawar (zeroonething)",
+  "homepage": "https://github.com/zeroonething/qedseal#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zeroonething/qedseal.git",
+    "directory": "npm/qedseal"
+  },
+  "bugs": {
+    "url": "https://github.com/zeroonething/qedseal/issues"
+  },
+  "keywords": ["verification", "ai-agents", "mcp", "property-based-testing", "mutation-testing", "in-toto", "receipts"],
+  "bin": {
+    "qedseal": "bin/qedseal.js"
+  },
+  "files": ["bin", "README.md"],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@qedseal/typescript": "0.1.0"
+  },
+  "optionalDependencies": {
+    "@qedseal/cli-darwin-arm64": "0.1.0",
+    "@qedseal/cli-darwin-x64": "0.1.0",
+    "@qedseal/cli-linux-arm64": "0.1.0",
+    "@qedseal/cli-linux-x64": "0.1.0",
+    "@qedseal/cli-win32-x64": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

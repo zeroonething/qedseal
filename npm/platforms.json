@@ -1,0 +1,7 @@
+{
+  "linux-x64": { "os": "linux", "cpu": "x64", "exe": "qedseal" },
+  "linux-arm64": { "os": "linux", "cpu": "arm64", "exe": "qedseal" },
+  "darwin-arm64": { "os": "darwin", "cpu": "arm64", "exe": "qedseal" },
+  "darwin-x64": { "os": "darwin", "cpu": "x64", "exe": "qedseal" },
+  "win32-x64": { "os": "win32", "cpu": "x64", "exe": "qedseal.exe" }
+}
