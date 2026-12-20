@@ -74,8 +74,16 @@ impl AdapterClient {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        let install = match config.adapter.id.as_str() {
+            "python" => {
+                "pip install 'qedseal-python[all]' into the project's environment (uv add --dev 'qedseal-python[all]' with uv)"
+            }
+            _ => "npm install --save-dev @qedseal/typescript",
+        };
         let mut child = cmd.spawn().map_err(|e| {
-            failed(format!("could not start adapter `{}`: {e}", argv.join(" "))).next("npm install --save-dev @qedseal/typescript (or fix adapter.command in qedseal.config.json)")
+            failed(format!("could not start adapter `{}`: {e}", argv.join(" "))).next(format!(
+                "{install} (or fix adapter.command in qedseal.config.json)"
+            ))
         })?;
         let stdout = child
             .stdout

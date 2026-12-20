@@ -16,7 +16,7 @@ pub struct Args {
     /// Trust this receipt public key (PEM) in addition to the repo's config.
     #[arg(long = "trust-key")]
     pub trust_key: Vec<PathBuf>,
-    /// Link <dir>/node_modules into the clean checkout instead of running verify.installCommand.
+    /// Link <dir>/node_modules and/or <dir>/.venv into the clean checkout instead of running verify.installCommand.
     #[arg(long)]
     pub deps_from: Option<PathBuf>,
     /// Trust this Sigstore identity (a workflow URI; without @ref it matches any ref) in addition to the repo's config.

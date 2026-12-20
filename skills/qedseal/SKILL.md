@@ -30,7 +30,9 @@ otherwise the CLI with `--json`.
 3. **See what changed.** `qedseal scope --json` and `qedseal spec list --json`.
 4. **Specs.** For a changed function with no spec (S0), run
    `qedseal spec draft --function <name>` and replace the placeholder in the
-   `*.qed.ts` file with fast-check properties that pin down what the function
+   spec file (`*.qed.ts` with fast-check properties, or `*.qed.py` with
+   Hypothesis properties: annotated functions under `@spec.property("name")`
+   whose body asserts) that pin down what the function
    must do: bounds, exact results on small inputs, relationships between
    inputs and outputs, edge cases. Weak properties let mutants survive and T2
    refuses. Then ask the human to approve it. You cannot approve specs. The
