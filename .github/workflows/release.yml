@@ -334,8 +334,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Publishes with provenance: trusted publishing when set up on npmjs.com for
-  # this workflow, otherwise the NPM_TOKEN secret of the npm environment.
+  # Publishes with provenance through npm trusted publishing (OIDC). Where the
+  # trusted publisher only allows staged publishing, the versions are staged
+  # for a maintainer to approve on npmjs.com. No token is used: a setup-node
+  # registry-url would write a placeholder token that competes with OIDC.
   # Platform packages and the adapter go first, the qedseal wrapper last.
   npm:
     needs: [plan, release, npm-pack]
@@ -350,7 +352,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
       - run: npm install -g --ignore-scripts npm@11
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -358,7 +359,6 @@ jobs:
           path: tarballs
       - name: npm publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.plan.outputs.version }}
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
         run: |
@@ -368,20 +368,28 @@ jobs:
             local tgz=$1 name=$2
             code=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "https://registry.npmjs.org/${name/\//%2f}/$VERSION")
             if [[ "$code" == 200 ]]; then echo "$name@$VERSION is already published"; return 0; fi
-            if ! npm publish "./$tgz" --provenance --access public --tag "$tag"; then
-              if [[ -z "$NODE_AUTH_TOKEN" ]]; then
-                echo "::warning::npm publish of $name failed and no NPM_TOKEN is set. Create the @qedseal scope on npmjs.com, add NPM_TOKEN to the npm environment (or set up trusted publishing), then rerun this workflow."
-                exit 0
-              fi
-              exit 1
+            if npm publish "./$tgz" --provenance --access public --tag "$tag"; then return 0; fi
+            # A trusted publisher limited to staged publishing refuses a direct
+            # publish; stage it instead, for a maintainer to approve on npmjs.com.
+            if npm stage publish "./$tgz" --provenance --access public --tag "$tag"; then
+              echo "::notice::$name@$VERSION is staged: approve it under Staged Packages on npmjs.com (or npm stage approve)"
+              staged+=("$name")
+              return 0
             fi
+            echo "::error::npm publish and npm stage publish of $name both failed. Check the package's trusted publisher on npmjs.com (repository zeroonething/qedseal, workflow release.yml, environment npm), then rerun this workflow."
+            exit 1
           }
+          staged=()
           for f in tarballs/qedseal-cli-*.tgz; do
             name="@qedseal/$(basename "$f" | sed -E "s/^qedseal-(cli-[a-z0-9-]+)-$VERSION\.tgz$/\1/")"
             publish "$f" "$name"
           done
           publish "tarballs/qedseal-typescript-$VERSION.tgz" "@qedseal/typescript"
           publish "tarballs/qedseal-$VERSION.tgz" "qedseal"
+          if ((${#staged[@]})); then
+            echo "### npm packages staged for approval" >> "$GITHUB_STEP_SUMMARY"
+            for n in "${staged[@]}"; do echo "- $n@$VERSION" >> "$GITHUB_STEP_SUMMARY"; done
+          fi
 
   # Trusted publishing when set up for the crate, otherwise the stored
   # CARGO_REGISTRY_TOKEN of the crates-io environment.
