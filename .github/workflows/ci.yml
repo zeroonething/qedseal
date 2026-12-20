@@ -32,7 +32,73 @@ jobs:
       - run: npm test -w @qedseal/typescript
       - run: npm pack --dry-run -w @qedseal/typescript
 
-  # The Rust core, including end-to-end tests that drive the real adapter.
+  # The Python adapter on its own, on the oldest and newest supported Python.
+  python-adapter:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --disable-pip-version-check -e 'adapters/python[all]' pytest ruff
+      - name: pytest, ruff, mypy
+        working-directory: adapters/python
+        run: |
+          python -m pytest -q
+          ruff check .
+          ruff format --check .
+          python -m mypy
+
+  # The PyPI packages: the Linux x64 wheel as release.yml builds and retags it
+  # must install with pip on glibc Linux and run; qedseal-python must build.
+  pypi-wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build and retag the wheel
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          python -m pip install --disable-pip-version-check 'maturin==1.16.0' 'wheel==0.48.0'
+          (cd crates/qedseal && python -m maturin build --release --locked --target x86_64-unknown-linux-musl -o ../../wheels)
+          shopt -s nullglob
+          musl=(wheels/*-musllinux_1_2_x86_64.whl)
+          if (( ${#musl[@]} != 1 )); then
+            echo "::error::expected one musllinux_1_2_x86_64 wheel, found: $(ls wheels)"
+            exit 1
+          fi
+          python -m wheel tags --remove \
+            --platform-tag manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_2_x86_64 "${musl[0]}"
+          ls -l wheels
+      - name: pip installs it on glibc and it runs
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-index wheels/*.whl
+          "$RUNNER_TEMP/venv/bin/qedseal" --version
+      - name: qedseal-python builds, and twine accepts everything
+        run: |
+          uv build adapters/python --out-dir dists
+          uvx twine==7.0.0 check --strict wheels/* dists/*
+
+  # The Rust core, including end-to-end tests that drive the real adapters.
   rust:
     strategy:
       fail-fast: false
@@ -49,6 +115,14 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build -w @qedseal/typescript
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # The Python end-to-end tests use adapters/python/.venv/bin/python when present.
+      - name: Python adapter
+        run: |
+          python -m venv adapters/python/.venv
+          adapters/python/.venv/bin/pip install --disable-pip-version-check -e 'adapters/python[all]'
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: rustfmt, clippy
