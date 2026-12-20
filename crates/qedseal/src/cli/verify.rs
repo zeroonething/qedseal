@@ -19,6 +19,15 @@ pub struct Args {
     /// Link <dir>/node_modules into the clean checkout instead of running verify.installCommand.
     #[arg(long)]
     pub deps_from: Option<PathBuf>,
+    /// Trust this Sigstore identity (a workflow URI; without @ref it matches any ref) in addition to the repo's config.
+    #[arg(long = "trust-identity")]
+    pub trust_identity: Vec<String>,
+    /// OIDC issuer for --trust-identity (default: GitHub Actions).
+    #[arg(long)]
+    pub trust_issuer: Option<String>,
+    /// Check Sigstore receipts against the trust root built into qedseal instead of fetching the current one.
+    #[arg(long)]
+    pub offline: bool,
 }
 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
@@ -29,6 +38,9 @@ pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
             rerun: !args.no_rerun,
             trust_keys: args.trust_key,
             deps_from: args.deps_from,
+            trust_identities: args.trust_identity,
+            trust_issuer: args.trust_issuer,
+            offline_trust_root: args.offline,
         },
     )?;
     emit(g, &report, || {

@@ -5,7 +5,7 @@ use crate::core::errors::{ErrorKind, QedError, QedResult};
 use crate::core::types::{
     DSSE_PAYLOAD_TYPE, InTotoStatement, RECEIPT_MEDIA_TYPE, ReceiptFile, ReceiptSigner, SignerKind,
 };
-use crate::crypto::{dsse, keys};
+use crate::crypto::{dsse, keys, sigstore};
 use ed25519_dalek::SigningKey;
 use std::path::{Path, PathBuf};
 
@@ -31,8 +31,57 @@ pub fn sign_local(statement: &InTotoStatement, key: &SigningKey) -> QedResult<Re
             public_key_pem: Some(keys::public_key_pem(&vk)?),
             sigstore_bundle: None,
             identity: None,
+            issuer: None,
         },
     })
+}
+
+/// Sign a statement keylessly with Sigstore (CI OIDC identity, Fulcio, Rekor).
+pub fn sign_sigstore(statement: &InTotoStatement) -> QedResult<ReceiptFile> {
+    let payload = serde_json::to_vec(statement)?;
+    let sig = sigstore::sign_statement(payload.clone())?;
+    if dsse::decode_payload(&sig.envelope)? != payload {
+        return Err(QedError::new(
+            ErrorKind::Internal,
+            "the Sigstore bundle does not hold the statement that was signed",
+        ));
+    }
+    Ok(ReceiptFile {
+        media_type: RECEIPT_MEDIA_TYPE.into(),
+        envelope: sig.envelope,
+        signer: ReceiptSigner {
+            kind: SignerKind::Sigstore,
+            keyid: sig.keyid,
+            public_key_pem: None,
+            sigstore_bundle: Some(sig.bundle),
+            identity: Some(sig.identity),
+            issuer: Some(sig.issuer),
+        },
+    })
+}
+
+/// How `qedseal receipt` signs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignMode {
+    /// Sigstore when a CI OIDC token is available, the local key otherwise.
+    #[default]
+    Auto,
+    /// The local Ed25519 receipt key.
+    Local,
+    /// Sigstore keyless (needs a CI OIDC token, e.g. GitHub Actions `id-token: write`).
+    Sigstore,
+}
+
+impl SignMode {
+    /// The mode `auto` resolves to here and now.
+    pub fn resolve(self) -> SignMode {
+        match self {
+            SignMode::Auto if sigstore::actions_oidc_available() => SignMode::Sigstore,
+            SignMode::Auto => SignMode::Local,
+            m => m,
+        }
+    }
 }
 
 pub fn write_receipt(path: &Path, receipt: &ReceiptFile) -> QedResult<()> {

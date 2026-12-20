@@ -12,7 +12,7 @@ use crate::core::types::{
     DSSE_PAYLOAD_TYPE, IN_TOTO_STATEMENT_TYPE, InTotoStatement, RECEIPT_PREDICATE_TYPE, RunResult,
     SignerKind, Verdict,
 };
-use crate::crypto::{dsse, keys};
+use crate::crypto::{dsse, keys, sigstore};
 use crate::ladder::{RunOptions, run_ladder};
 use crate::scope::git;
 use serde::Serialize;
@@ -27,6 +27,12 @@ pub struct VerifyOptions {
     pub trust_keys: Vec<PathBuf>,
     /// Link `<dir>/node_modules` into the checkout instead of running the install command.
     pub deps_from: Option<PathBuf>,
+    /// Extra trusted Sigstore identities (workflow URIs), besides the repo's config.
+    pub trust_identities: Vec<String>,
+    /// OIDC issuer for `trust_identities` (default: GitHub Actions).
+    pub trust_issuer: Option<String>,
+    /// Use the Sigstore trust root built into QEDseal instead of fetching it.
+    pub offline_trust_root: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,6 +93,87 @@ fn trusted_receipt_key(
         .next("pass --trust-key <public-key.pem> if you trust this signer"))
 }
 
+/// Who trusts a Sigstore identity: --trust-identity or the config at the commit.
+fn trusted_identity(
+    root: &Path,
+    commit: &str,
+    identity: &str,
+    issuer: &str,
+    opts: &VerifyOptions,
+) -> QedResult<String> {
+    let flag_issuer = opts
+        .trust_issuer
+        .as_deref()
+        .unwrap_or(sigstore::GITHUB_ACTIONS_ISSUER);
+    if issuer == flag_issuer
+        && let Some(t) = opts
+            .trust_identities
+            .iter()
+            .find(|t| sigstore::identity_matches(t, identity))
+    {
+        return Ok(format!("--trust-identity {t}"));
+    }
+    if let Some(text) = git::show(root, commit, CONFIG_FILE)?
+        && let Ok(config) = serde_json::from_str::<QedConfig>(&text)
+        && config.trusted_identities.iter().any(|t| {
+            t.role == KeyRole::Receipt
+                && t.issuer == issuer
+                && sigstore::identity_matches(&t.identity, identity)
+        })
+    {
+        return Ok(format!(
+            "{CONFIG_FILE} at {}",
+            &commit[..12.min(commit.len())]
+        ));
+    }
+    Err(QedError::new(
+        ErrorKind::UntrustedSigner,
+        format!("the receipt is signed keylessly by {identity} (issuer {issuer}), which neither {CONFIG_FILE} at its commit nor --trust-identity trusts"),
+    )
+    .next(format!("pass --trust-identity {} if you trust this workflow", identity.split('@').next().unwrap_or(identity))))
+}
+
+/// Check a Sigstore receipt's bundle and that the receipt shows what it signed.
+/// Returns the signed payload, the identity, and who trusts it.
+fn verify_sigstore(
+    root: &Path,
+    commit: &str,
+    receipt: &crate::core::types::ReceiptFile,
+    opts: &VerifyOptions,
+) -> QedResult<(Vec<u8>, String, String)> {
+    let bundle = receipt.signer.sigstore_bundle.as_ref().ok_or_else(|| {
+        QedError::new(
+            ErrorKind::ReceiptInvalid,
+            "a sigstore receipt must carry its Sigstore bundle",
+        )
+    })?;
+    let source = if opts.offline_trust_root {
+        sigstore::TrustRootSource::Embedded
+    } else {
+        sigstore::TrustRootSource::Production
+    };
+    let v = sigstore::verify_bundle(bundle, source)?;
+    if dsse::decode_payload(&receipt.envelope)? != v.payload {
+        return Err(QedError::new(
+            ErrorKind::SignatureInvalid,
+            "the receipt's envelope is not the statement its Sigstore bundle signed",
+        ));
+    }
+    if receipt.signer.identity.as_deref() != Some(v.identity.as_str())
+        || receipt.signer.issuer.as_deref() != Some(v.issuer.as_str())
+    {
+        return Err(QedError::new(
+            ErrorKind::SignatureInvalid,
+            format!(
+                "the receipt names signer {:?} but its certificate is for {} (issuer {})",
+                receipt.signer.identity, v.identity, v.issuer
+            ),
+        ));
+    }
+    let trusted_by = trusted_identity(root, commit, &v.identity, &v.issuer, opts)?;
+    Ok((v.payload, v.identity, trusted_by))
+}
+
 /// Check the signature and return the statement.
 fn verified_statement(
     root: &Path,
@@ -94,12 +181,6 @@ fn verified_statement(
     opts: &VerifyOptions,
 ) -> QedResult<(InTotoStatement, String, String)> {
     let receipt = read_receipt(path)?;
-    if receipt.signer.kind != SignerKind::LocalKey {
-        return Err(QedError::new(
-            ErrorKind::ReceiptInvalid,
-            "this build verifies local-key receipts only",
-        ));
-    }
     if receipt.envelope.payload_type != DSSE_PAYLOAD_TYPE {
         return Err(QedError::new(
             ErrorKind::ReceiptInvalid,
@@ -127,8 +208,18 @@ fn verified_statement(
         )
         .next("git fetch the branch that contains it, then verify again")
     })?;
-    let (pem, trusted_by) = trusted_receipt_key(root, &commit, &receipt.signer.keyid, opts)?;
-    let payload = dsse::verify_envelope(&receipt.envelope, &pem)?;
+    let (payload, signer, trusted_by) = match receipt.signer.kind {
+        SignerKind::LocalKey => {
+            let (pem, trusted_by) =
+                trusted_receipt_key(root, &commit, &receipt.signer.keyid, opts)?;
+            (
+                dsse::verify_envelope(&receipt.envelope, &pem)?,
+                receipt.signer.keyid.clone(),
+                trusted_by,
+            )
+        }
+        SignerKind::Sigstore => verify_sigstore(root, &commit, &receipt, opts)?,
+    };
     let statement: InTotoStatement = serde_json::from_slice(&payload).map_err(|e| {
         QedError::new(
             ErrorKind::ReceiptInvalid,
@@ -143,7 +234,7 @@ fn verified_statement(
             "not a QEDseal receipt statement",
         ));
     }
-    Ok((statement, receipt.signer.keyid, trusted_by))
+    Ok((statement, signer, trusted_by))
 }
 
 fn check_subjects(root: &Path, st: &InTotoStatement) -> QedResult<usize> {

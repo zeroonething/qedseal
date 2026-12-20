@@ -11,6 +11,7 @@ use crate::cli::spec::{draft_spec, list_specs};
 use crate::core::errors::{ErrorKind, QedError, QedResult};
 use crate::core::types::{Tier, Verdict};
 use crate::ladder::{RunOptions, run_ladder};
+use crate::receipt::SignMode;
 use crate::receipt::verify::{VerifyOptions, verify_receipt};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
@@ -86,7 +87,7 @@ pub fn tools() -> Vec<Tool> {
             "qedseal_receipt",
             "Sign a receipt for the last run of the checked-out commit and write it to .qedseal/receipts/<commit>.json. Optionally write SARIF.",
             schema(
-                json!({ "sarif": { "type": "string", "description": "Path for a SARIF 2.1.0 report." } }),
+                json!({ "sarif": { "type": "string", "description": "Path for a SARIF 2.1.0 report." }, "sign": { "type": "string", "enum": ["auto", "local", "sigstore"], "description": "auto (default): Sigstore keyless when a CI OIDC token is available, else the local key." } }),
                 &[],
             ),
         ),
@@ -94,7 +95,7 @@ pub fn tools() -> Vec<Tool> {
             "qedseal_verify",
             "Verify a receipt: trusted signature, subject digests, and (unless rerun=false) a clean re-run of every claim that must give the same verdicts.",
             schema(
-                json!({ "receipt": { "type": "string", "description": "Path to the receipt file." }, "rerun": { "type": "boolean", "description": "Re-run the claims (default true)." }, "depsFrom": { "type": "string", "description": "Directory whose node_modules to link into the clean checkout instead of installing." } }),
+                json!({ "receipt": { "type": "string", "description": "Path to the receipt file." }, "rerun": { "type": "boolean", "description": "Re-run the claims (default true)." }, "depsFrom": { "type": "string", "description": "Directory whose node_modules to link into the clean checkout instead of installing." }, "trustIdentity": { "type": "string", "description": "A Sigstore workflow identity to trust besides qedseal.config.json." } }),
                 &["receipt"],
             ),
         ),
@@ -190,10 +191,22 @@ impl QedMcp {
             "qedseal_explain" => explain(root),
             "qedseal_receipt" => {
                 let sarif = arg_str(args, "sarif").map(PathBuf::from);
+                let sign = match arg_str(args, "sign").as_deref() {
+                    None | Some("auto") => SignMode::Auto,
+                    Some("local") => SignMode::Local,
+                    Some("sigstore") => SignMode::Sigstore,
+                    Some(other) => {
+                        return Err(QedError::new(
+                            ErrorKind::Usage,
+                            format!("sign must be auto, local or sigstore, not {other}"),
+                        ));
+                    }
+                };
                 Ok(serde_json::to_value(write_for_last_run(
                     root,
                     None,
                     sarif.as_deref(),
+                    sign,
                 )?)?)
             }
             "qedseal_verify" => {
@@ -203,6 +216,8 @@ impl QedMcp {
                     rerun: arg_bool(args, "rerun").unwrap_or(true),
                     trust_keys: Vec::new(),
                     deps_from: arg_str(args, "depsFrom").map(PathBuf::from),
+                    trust_identities: arg_str(args, "trustIdentity").into_iter().collect(),
+                    ..Default::default()
                 };
                 Ok(serde_json::to_value(verify_receipt(
                     root,

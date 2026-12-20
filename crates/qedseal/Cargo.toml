@@ -26,7 +26,7 @@ hex = "0.4"
 base64 = "0.23"
 ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }
 pkcs8 = { version = "0.11", features = ["encryption", "getrandom", "pem", "std"] }
-getrandom = "0.3"
+getrandom = "0.4"
 tree-sitter = "0.27"
 tree-sitter-typescript = "0.23"
 rpassword = "7"
@@ -36,6 +36,8 @@ rmcp = { version = "3", features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "process", "time"] }
 tiny_http = "0.12"
 regex = "1"
+sigstore-sign = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
+sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

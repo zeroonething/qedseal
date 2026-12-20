@@ -271,6 +271,7 @@ pub struct InTotoStatement {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DsseSignature {
+    #[serde(default)]
     pub keyid: String,
     pub sig: String,
 }
@@ -305,6 +306,9 @@ pub struct ReceiptSigner {
     /// Certificate identity for sigstore signers, e.g. a GitHub workflow URI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    /// OIDC issuer of the certificate identity (sigstore).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
 }
 
 /// The file written to disk: `.qedseal/receipts/<head>.json`.

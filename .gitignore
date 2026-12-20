@@ -9,3 +9,6 @@ reports/
 
 # UltraShip: transient deploy/publish hook output
 .ultraship/products/*/evidence/
+
+# Agent worktrees (local tooling)
+.claude/worktrees/

@@ -1,0 +1,92 @@
+name: QEDseal
+description: Check an AI agent's change up the QEDseal ladder, sign a receipt (Sigstore keyless in public repositories), and report it on the pull request.
+author: zeroonething
+branding:
+  icon: check-square
+  color: green
+
+inputs:
+  working-directory:
+    description: Directory inside the repository to run in.
+    default: .
+  base:
+    description: Base ref or commit for change scoping. Default - the pull request's base commit, else the base ref in qedseal.config.json.
+    default: ""
+  fail-on:
+    description: Comma-separated outcomes that fail the job - weakened, refused, could-not-tell - or none.
+    default: weakened,refused
+  signing:
+    description: auto (Sigstore keyless in public repositories, the local key from receipt-key in private ones), sigstore, or local.
+    default: auto
+  receipt-key:
+    description: PKCS#8 PEM of a receipt signing key, for local signing (private repositories). Pass it from a secret.
+    default: ""
+  comment:
+    description: Post or update one QEDseal comment on the pull request.
+    default: "true"
+  version:
+    description: qedseal version to install. Default - the version of this action; built from the action's source when that version is not on npm.
+    default: ""
+  github-token:
+    description: Token used to post the pull request comment.
+    default: ${{ github.token }}
+
+outputs:
+  verdict:
+    description: accepted, refused, or could-not-tell.
+    value: ${{ steps.run.outputs.verdict }}
+  receipt:
+    description: Path of the signed receipt, relative to the repository root (empty when not signed).
+    value: ${{ steps.run.outputs.receipt }}
+  badge-url:
+    description: shields.io URL of the verdict badge.
+    value: ${{ steps.run.outputs.badge-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install qedseal
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install.sh"
+
+    - name: Run QEDseal
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SIGNING: ${{ inputs.signing }}
+        INPUT_RECEIPT_KEY: ${{ inputs.receipt-key }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        REPO_PRIVATE: ${{ github.event.repository.private }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/run.sh"
+
+    - name: Comment on the pull request
+      if: always() && inputs.comment == 'true' && github.event.pull_request.number != '' && steps.run.outputs.comment-file != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        COMMENT_FILE: ${{ steps.run.outputs.comment-file }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/comment.sh"
+
+    - name: Upload the receipt and SARIF
+      if: always() && steps.run.outputs.artifact-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: qedseal-${{ github.job }}-${{ github.run_attempt }}
+        path: ${{ steps.run.outputs.artifact-dir }}
+        if-no-files-found: ignore
+        retention-days: 30
+
+    - name: Verdict
+      if: always() && steps.run.outputs.fail == 'true'
+      shell: bash
+      env:
+        REASON: ${{ steps.run.outputs.fail-reason }}
+      run: |
+        echo "::error title=QEDseal::$REASON"
+        exit 1

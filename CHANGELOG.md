@@ -4,6 +4,31 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-20
+
+QEDseal moves to the merge gate. A GitHub Action checks every pull request, comments the result, and blocks weakened evidence, and receipts made in CI are signed keylessly with Sigstore so anyone can check them without a key of ours.
+
+### Added
+
+- The QEDseal GitHub Action (`uses: zeroonething/qedseal@v0`, `action.yml` at the repository root). It installs the qedseal release matching the action, runs the ladder against the pull request's base, signs a receipt, writes the job summary, posts one comment that it updates on every push, uploads the receipt and a SARIF report, and fails the check on the outcomes in `fail-on` (weakened and refused by default; could-not-tell is a warning). See [docs/github-action.md](docs/github-action.md).
+- Sigstore keyless signing. `qedseal receipt --sign auto|local|sigstore` (default `auto`) signs with Sigstore when a CI OIDC token is available: a Fulcio certificate for the workflow identity, a DSSE envelope over the statement, and a Rekor transparency-log entry. The bundle, identity and issuer go in the receipt's signer, so receipt format v0 is unchanged. The MCP `qedseal_receipt` tool takes `sign` too.
+- `qedseal verify` checks Sigstore receipts: the certificate chain to the Sigstore trust root (fetched through TUF, or the built-in copy with `--offline`), the SCT, the Rekor inclusion proof, the DSSE signature, that the receipt shows exactly what the bundle signed, and that the certificate's workflow is trusted by `trustedIdentities` in `qedseal.config.json` at the receipt's commit or by `--trust-identity`.
+- `qedseal init --github` trusts the repository's QEDseal workflow (`--workflow`, `--github-repo` to override).
+- `qedseal report [receipt] --format markdown|json` renders a run or receipt as the pull request comment: a badge with the weakest tier/spec label and the verdict, a row per claim, weakening findings with file and line, the signer and Rekor entry, and how to re-check. It never says just "verified".
+- `qedseal doctor` reports which signing `auto` would use.
+- release.yml moves the `v0` tag to each latest 0.x release.
+- A public demo, [zeroonething/qedseal-demo](https://github.com/zeroonething/qedseal-demo), where a clean pull request passes and one that weakens evidence is blocked.
+
+### Changed
+
+- Dependency updates: TypeScript 7 for building the adapter, typescript-eslint, @types/node, tsx, getrandom, and CI actions. The adapter's protocol test no longer pins the TypeScript version.
+
+### Known limitations
+
+- Keyless signing needs a CI OIDC token; it is tested with GitHub Actions only. Fork pull requests get no token, so their runs are reported unsigned in the job summary with no comment.
+- Sigstore receipts that are fetched for verification need the network for the TUF trust root unless `--offline` is given; local-key receipts verify offline as before.
+- Windows binaries are built but the end-to-end suites run on Linux and macOS only.
+
 ## [0.1.0] - 2026-12-20
 
 The first release. QEDseal checks the TypeScript and JavaScript functions an AI agent changed, says how strong the evidence is, refuses weakened evidence, and signs a receipt anyone can re-check.
