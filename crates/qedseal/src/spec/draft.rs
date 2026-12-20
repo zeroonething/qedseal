@@ -3,7 +3,9 @@
 //! an unfilled draft can never pass T2.
 
 use super::discover::{parse_spec, spec_path_for};
+use super::pydiscover;
 use crate::core::errors::QedResult;
+use crate::core::syntax::Lang;
 use serde::Serialize;
 use std::path::Path;
 
@@ -40,13 +42,18 @@ pub fn draft(root: &Path, source_file: &str, function: &str) -> QedResult<Draft>
     );
     // Class methods are keyed by their method name inside the spec.
     let key = function.rsplit('.').next().unwrap_or(function);
+    let python = Lang::of(source_file) == Some(Lang::Python);
     if !path.exists() {
         let import_name = function.split('.').next().unwrap_or(function);
-        let text = format!(
-            "import fc from \"fast-check\";\nimport {{ defineSpec }} from \"@qedseal/typescript\";\nimport {{ {import_name} }} from \"{}\";\n\nexport default defineSpec({{\n{}}});\n",
-            module_specifier(source_file),
-            placeholder(key)
-        );
+        let text = if python {
+            pydiscover::new_spec_file(source_file, import_name, key)
+        } else {
+            format!(
+                "import fc from \"fast-check\";\nimport {{ defineSpec }} from \"@qedseal/typescript\";\nimport {{ {import_name} }} from \"{}\";\n\nexport default defineSpec({{\n{}}});\n",
+                module_specifier(source_file),
+                placeholder(key)
+            )
+        };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -66,6 +73,19 @@ pub fn draft(root: &Path, source_file: &str, function: &str) -> QedResult<Draft>
             function: function.to_string(),
             created_file: false,
             next: format!("{key} already has a spec entry in the file"),
+        });
+    }
+    if python {
+        // A new property goes at the end; keep the source name importable.
+        let mut out = text.trim_end().to_string();
+        out.push('\n');
+        out.push_str(&pydiscover::placeholder(key));
+        std::fs::write(&path, out)?;
+        return Ok(Draft {
+            spec_file,
+            function: function.to_string(),
+            created_file: false,
+            next,
         });
     }
     let insert_at = super::discover::functions_object_open(&spec_file, &text)?;

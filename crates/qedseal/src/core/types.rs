@@ -145,7 +145,7 @@ pub struct StepResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpecRef {
-    /// Repo-relative path of the `*.qed.ts` file.
+    /// Repo-relative path of the spec file (`*.qed.ts` or `*.qed.py`).
     pub file: String,
     /// sha256 (hex) of the spec file content.
     pub hash: String,

@@ -1,5 +1,6 @@
-//! Static discovery of `*.qed.ts` spec files. Specs are never executed to be
-//! discovered: the core reads their shape with tree-sitter.
+//! Static discovery of spec files (`*.qed.ts` here, `*.qed.py` in
+//! [`super::pydiscover`]). Specs are never executed to be discovered: the core
+//! reads their shape with tree-sitter.
 //!
 //! Shape: `export default defineSpec({ fnName: { "property name": <property>, ... }, ... }, { numRuns: 200 })`.
 //! A spec `src/pricing.qed.ts` covers functions in `src/pricing.ts`.
@@ -27,6 +28,8 @@ pub struct SpecFile {
     /// Function name -> properties, in source order.
     pub functions: BTreeMap<String, Vec<SpecProperty>>,
     pub num_runs: Option<u32>,
+    /// Functions whose spec opts in to the T4 check (Python specs only).
+    pub t4: Vec<String>,
 }
 
 /// `src/pricing.ts` -> `src/pricing.qed.ts`.
@@ -74,8 +77,11 @@ fn object_pairs<'t>(obj: Node<'t>) -> Vec<Node<'t>> {
         .collect()
 }
 
-/// Parse spec source text.
+/// Parse spec source text, in the language its file name says.
 pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
+    if syntax::Lang::of(file) == Some(syntax::Lang::Python) {
+        return super::pydiscover::parse_python_spec(file, source);
+    }
     let tree = syntax::parse(source, file)?;
     let call = find_define_spec(tree.root_node(), source).ok_or_else(|| {
         QedError::new(ErrorKind::SpecInvalid, "no defineSpec(...) call found").at(file, None)
@@ -146,6 +152,7 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
         hash: sha256_hex(source),
         functions,
         num_runs,
+        t4: Vec::new(),
     })
 }
 
