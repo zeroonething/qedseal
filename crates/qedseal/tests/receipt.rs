@@ -265,3 +265,20 @@ fn a_receipt_for_a_commit_this_repo_lacks_is_a_clear_error() {
         ErrorKind::GitRefNotFound
     );
 }
+
+#[test]
+fn a_receipt_with_no_changed_files_still_binds_the_config_and_verifies() {
+    let r = repo();
+    // Base == head: nothing changed, as on a push compared with itself.
+    let mut result = run_result(&r);
+    result.base = r.head.clone();
+    result.claims.clear();
+    let st = build_statement(r.dir.path(), &result, "2026-12-20T00:00:00Z").unwrap();
+    let names: Vec<&str> = st.subject.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["git+commit", "qedseal.config.json"]);
+    assert!(st.subject[1].digest.contains_key("sha256"));
+    let path = signed(&r, &st, &r.key);
+    let report = verify_receipt(r.dir.path(), &path, &no_rerun()).unwrap();
+    assert_eq!(report.verdict, Verdict::Accepted);
+    assert_eq!(report.subjects_checked, 1);
+}

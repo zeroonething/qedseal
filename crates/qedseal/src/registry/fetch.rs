@@ -63,7 +63,10 @@ pub fn repo_url(spec: &str) -> QedResult<String> {
 
 fn repos_dir() -> QedResult<PathBuf> {
     if let Ok(home) = std::env::var("QEDSEAL_HOME") {
-        return Ok(PathBuf::from(home).join("repos"));
+        // A relative home is taken from the current directory, once, so the
+        // clone path means the same thing wherever git later runs.
+        let home = std::path::absolute(&home)?;
+        return Ok(home.join("repos"));
     }
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))

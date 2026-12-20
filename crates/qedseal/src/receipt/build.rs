@@ -56,7 +56,8 @@ fn redact_result(mut r: RunResult) -> RunResult {
     r
 }
 
-/// Subjects: the head commit, then each changed file present at head, by sha256.
+/// Subjects: the head commit, then each changed file present at head, by
+/// sha256, and qedseal.config.json when it exists at head.
 pub fn subjects(
     root: &Path,
     result: &RunResult,
@@ -69,6 +70,13 @@ pub fn subjects(
     let mut files: Vec<&String> = changed_files.iter().collect();
     files.sort();
     files.dedup();
+    // The config at the commit says which signers to trust, and it gives
+    // every receipt at least one file subject, which a Sigstore signature
+    // needs even when nothing else changed.
+    let config = crate::core::config::CONFIG_FILE.to_string();
+    if !files.contains(&&config) {
+        files.push(&config);
+    }
     for f in files {
         if let Some(text) = git::show(root, &result.head, f)? {
             subjects.push(InTotoSubject {

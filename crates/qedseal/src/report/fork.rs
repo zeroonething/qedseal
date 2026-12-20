@@ -118,7 +118,7 @@ pub fn fork_markdown(b: &PrBundle) -> String {
     md.push_str("\n---\n");
     md.push_str(
         "The results above come from this pull request's CI run, which ran without privileges and is not signed: a fork's pull request runs the workflow file from the fork. \
-After merge, the default branch's run signs a receipt with this repository's identity. To re-check the contributor's receipt yourself: `qedseal verify --contributor --base <base> ` in a checkout of the pull request.\n\n",
+After merge, the default branch's run signs a receipt with this repository's identity. To re-check the contributor's receipt yourself: `qedseal verify --contributor --base <base>` in a checkout of the pull request.\n\n",
     );
     md.push_str(
         "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold, T4 a bounded symbolic check covered every path. \
