@@ -17,13 +17,19 @@ you wanted.
 
 | Tier | What passed | What it does not prove |
 | --- | --- | --- |
-| T0 | The project type-checks (`tsc --noEmit`) and the changed files pass the project's lint rules. | Anything about behaviour. |
+| T0 | The project type-checks (`tsc --noEmit`, or mypy for Python) and the changed files pass the project's lint rules. | Anything about behaviour. |
 | T1 | The project's existing tests pass. | That the tests cover the change, or that they were any good. |
-| T2 | Every approved property held on generated inputs (fast-check, fixed seed), and mutation testing of the function's own lines killed at least the threshold of mutants (80% by default). | That the code is correct for inputs the properties do not describe, or for a different seed. Properties are tests over many inputs, not a proof. |
-| T3-T6 | Reserved for fuzzing and differential testing, bounded model checking and SMT, deductive proof, and kernel-checked proof. Not in 0.1.0. | |
+| T2 | Every approved property held on generated inputs (fast-check or Hypothesis, fixed seed), and mutation testing of the function's own lines (Stryker or mutmut) killed at least the threshold of mutants (80% by default). | That the code is correct for inputs the properties do not describe, or for a different seed. Properties are tests over many inputs, not a proof. |
+| T3 | Reserved for fuzzing and differential testing. No adapter offers it yet. | |
+| T4 | CrossHair explored every path of every approved property of a Python function whose spec opts in, and found no input that breaks one. | Anything the properties do not say, behaviour CrossHair cannot model (it reports those as could-not-tell, not as a pass), or the code outside the function. |
+| T5-T6 | Reserved for deductive proof and kernel-checked proof. | |
 
-A tier is reached only when every step of it and of every tier below it was
-accepted. A skipped T2 (no approved spec) leaves the claim at T1.
+A tier is reached only when it and every tier below it had at least one
+accepted step and no step that was refused or could not tell. A skipped step
+does not apply (lint with no linter configured, for example), and a tier with
+only skipped steps stops the climb, so a skipped T2 (no approved spec) leaves
+the claim at T1. T0 to T2 always run. A tier no adapter offers (T3 today) is
+passed over, and the claim says so, as in `T4/S3 (T3 not run)`.
 
 ### Spec labels (who stands behind the spec)
 

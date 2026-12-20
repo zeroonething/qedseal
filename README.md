@@ -18,6 +18,15 @@ T2/S3  accepted        bulkDiscount (src/pricing.ts:53-67)
 verdict: accepted
 ```
 
+## The name
+
+QED is short for quod erat demonstrandum, Latin for "which was to be
+demonstrated". Mathematicians write it at the end of a proof. Here it stands for
+the ladder, where an agent's "it works" has to be backed by evidence instead of
+just being said. The seal is the signed receipt. It records what was actually
+checked, with a pair like `T2/S3`, and it shows if anyone tampers with it. So
+the name means roughly a signed stamp that the claim was proven.
+
 ## How it reads
 
 Every claim is a pair like `T2/S3`. You need both halves.
@@ -29,6 +38,9 @@ The tier says how far up the ladder the function got.
 - **T2** properties a human approved hold on generated inputs, and mutation
   testing of the function's own lines kills at least 80% of mutants. Weak
   properties let mutants live, so T2 also tells you the spec has teeth.
+- **T4** (Python, opt-in) CrossHair checked the approved properties on every
+  path, not just generated inputs. Nothing offers T3 yet, so such a claim reads
+  `T4/S3 (T3 not run)`.
 
 The spec label says how much a human stands behind the spec.
 
@@ -47,8 +59,10 @@ Between your base branch and the change, QEDseal refuses the run if tests were
 deleted or skipped (a new `.only` too), assertions were removed or loosened,
 approved spec properties were changed or removed, run counts or thresholds went
 down, a new approval key was trusted, or someone added `as any`,
-`@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` or `eslint-disable`. These are
-the shortcuts agents take when a check is in the way.
+`@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` or `eslint-disable`. In Python
+it's the same idea with `assert`, `@pytest.mark.skip`, `pytest.skip()`, `Any`,
+`# type: ignore` and `# noqa`. These are the shortcuts agents take when a check
+is in the way.
 
 ## Quick start (TypeScript)
 
@@ -86,6 +100,39 @@ export default defineSpec({
 });
 ```
 
+## Quick start (Python)
+
+You need Python 3.11 or newer and git. No Node needed.
+
+```sh
+pip install qedseal "qedseal-python[all]"    # into the project's environment
+qedseal init --agents-md
+```
+
+Then the same loop as above, with `qedseal` instead of `npx qedseal`. A spec is
+a `*.qed.py` file next to the module, with Hypothesis properties.
+
+```python
+from hypothesis import strategies as st
+
+from qedseal_python import define_spec
+from shop.pricing import apply_discount
+
+spec = define_spec(num_runs=200)
+
+cents = st.integers(min_value=0, max_value=10_000_000)
+
+
+@spec.property("apply_discount", price=cents, percent=st.integers(0, 100))
+def never_negative_and_never_above_the_price(price: int, percent: int) -> None:
+    assert 0 <= apply_discount(price, percent) <= price
+```
+
+T0 is mypy and your linter, T1 pytest, T2 the properties plus mutmut, and T4
+CrossHair for functions you opt in with `define_spec(t4=["apply_discount"])`.
+It works the same in Flask, Django and FastAPI projects.
+[docs/python-adapter.md](docs/python-adapter.md) has the details.
+
 ## On pull requests (GitHub Action)
 
 ```yaml
@@ -107,7 +154,9 @@ label, and any weakened evidence with file and line. In a public repository the
 receipt is signed keylessly with Sigstore for the workflow's identity and
 recorded in the Rekor transparency log, so there is no key to keep. The check
 fails when evidence was weakened or a claim was refused; make it required and
-such a pull request cannot be merged. Run `npx qedseal init --github` once so
+such a pull request cannot be merged. For a Python project, set up Python and
+your dependencies instead of `npm ci`, and the action installs the Python
+adapter itself. Run `npx qedseal init --github` once so
 `qedseal verify` trusts the workflow. Setup, inputs, private repositories and
 forks: [docs/github-action.md](docs/github-action.md). A live example:
 [zeroonething/qedseal-demo](https://github.com/zeroonething/qedseal-demo).
@@ -146,10 +195,10 @@ longer, mostly in your own test suite and in mutation testing.
 
 The core is one Rust binary and knows nothing about TypeScript. A language is
 plugged in through an adapter, a separate process that speaks a small JSON
-protocol ([docs/adapter-protocol.md](docs/adapter-protocol.md)). TypeScript
-and JavaScript come first. Python is next on the roadmap, then C#, Go, Java
-and Rust. You can point `adapter.command` in `qedseal.config.json` at your own
-adapter today.
+protocol ([docs/adapter-protocol.md](docs/adapter-protocol.md)). TypeScript,
+JavaScript and Python are supported. C#, Go, Java and Rust are on the roadmap.
+You can point `adapter.command` in `qedseal.config.json` at your own adapter
+today.
 
 ## What a receipt proves, and what it doesn't
 
@@ -163,21 +212,25 @@ and compares the results. A receipt that was edited, or signed on a machine
 that lied, does not survive that.
 
 T2 is strong evidence, not a mathematical proof. Properties are checked on many
-generated inputs, not all of them. And QEDseal can show that a human approved a
+generated inputs, not all of them. T4 covers every input of the properties, but
+only for the property and the function CrossHair can model, and it often runs
+out of time on real code, which it reports as could-not-tell. And QEDseal can show that a human approved a
 spec, not that the spec is what you meant, so read the properties before you
 approve them. [docs/trust-model.md](docs/trust-model.md) has the details.
 
 ## Status
 
-0.2.0 adds the GitHub Action and Sigstore keyless signing to 0.1.0's
-TypeScript and JavaScript support, tiers T0 to T2, local signing, the viewer,
-MCP and the Agent Skill. Not there yet are other languages, a hosted receipt
-viewer, and the proof tiers (T5 Dafny, T6 Lean or AnTT). The end-to-end tests
-run on Linux and macOS, and Windows is only built so far.
+0.3.0 adds Python (mypy, pytest, Hypothesis, mutmut, and CrossHair as an opt-in
+T4) and a pip install with no Node. It builds on 0.2.0's GitHub Action and
+Sigstore keyless signing and 0.1.0's TypeScript and JavaScript support, local
+signing, the viewer, MCP and the Agent Skill. Not there yet are more languages,
+a hosted receipt viewer, T3, and the proof tiers (T5 Dafny, T6 Lean or AnTT).
+The end-to-end tests run on Linux and macOS, and Windows is only built so far.
 
 ## Install other ways
 
 - npm. `npm install --save-dev qedseal` picks the right binary for your platform.
+- pip. `pip install qedseal` installs the same binary as a platform wheel.
 - Cargo. `cargo install qedseal` builds the core. You still need the
   TypeScript adapter from npm (`@qedseal/typescript`) in the project.
 - Binaries for macOS, Linux and Windows are attached to each GitHub release.

@@ -57,6 +57,23 @@ required and a pull request that weakens its evidence cannot be merged.
 The project's own dependencies, including `@qedseal/typescript`, come from your
 `npm ci`. The action installs the `qedseal` CLI of its own version.
 
+### Python projects
+
+Set up Python and your dependencies instead of Node, for example
+
+```yaml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - uses: zeroonething/qedseal@v0
+```
+
+When `qedseal.config.json` names the python adapter, the action installs
+`qedseal-python[all]` of its own version into the interpreter the adapter
+command runs (the job's Python, or your uv or Poetry environment), unless that
+version is already there. The rest works the same as for TypeScript.
+
 ## What a pull request gets
 
 - **A check** named after your job. It fails on the outcomes in `fail-on`.
@@ -109,7 +126,7 @@ With `signing: auto`:
 Download the artifact, then in a clone of the repository:
 
 ```sh
-npm ci
+npm ci                      # or your Python install, e.g. pip install -r requirements.txt
 npx qedseal verify <commit>.json
 ```
 

@@ -4,6 +4,38 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-20
+
+QEDseal now checks Python. Python developers get the same loop as TypeScript, installed with pip and no Node, plus a first tier above T2, an opt-in CrossHair check that covers every path.
+
+### Added
+
+- The Python adapter, `qedseal-python` on PyPI. T0 is mypy and ruff or flake8 when the project uses one, T1 pytest, and T2 the approved Hypothesis properties (fixed seed, no example database) plus mutmut on the function's own lines, run in a temporary copy so nothing is written into the project. Python 3.11 or newer. See [docs/python-adapter.md](docs/python-adapter.md).
+- Python specs. A `*.qed.py` file beside the module declares properties with `spec = define_spec(...)` and `@spec.property("function", **strategies)` on annotated functions whose body asserts. `qedseal spec draft` writes a Python draft that fails until real properties replace it, and approval works as for TypeScript.
+- T4 for Python. A function whose approved spec lists it in `define_spec(t4=[...])` gets a CrossHair check of its properties after T2 passed. It is accepted only when CrossHair explored every path, refused with the counterexample when it found one, and could-not-tell when it ran out of time or met something it can't model. Adapter protocol v0 gains the optional `t4` method, and adapters without it keep working.
+- The core reads Python. Changed-function scope (`def`, `async def`, decorated functions, `Class.method`), spec discovery and weakening detection all handle `.py` files. Python weakening rules cover deleted or loosened `assert`, `self.assert*` and `pytest.raises`, removed or skipped tests (`@pytest.mark.skip`, `skipif`, `xfail`, `unittest.skip`, `pytestmark`, `pytest.skip()`, `self.skipTest()`), new `Any`, `# type: ignore`, `# noqa` and `# pylint: disable`, removed or changed properties, lower `num_runs` or `max_examples`, and a dropped T4 opt-in.
+- `pip install qedseal` installs the CLI as a native binary from platform wheels for Linux (x64, arm64), macOS (arm64, x64) and Windows (x64).
+- `qedseal init` picks the Python adapter for Python projects and runs it through `uv run` or `poetry run` when the project locks its environment with them. `qedseal init --adapter typescript|python` chooses explicitly.
+- The GitHub Action installs `qedseal-python` of its own version for Python projects.
+- `qedseal verify --deps-from` links a `.venv` as well as `node_modules`.
+- A Python example fixture with end-to-end tests, and CI jobs for the adapter on Python 3.11 and 3.13 and for the PyPI wheels.
+- The README says what the name means.
+
+### Changed
+
+- A tier no adapter offers (T3 today) no longer stops the climb, so a claim can read `T4/S3`. The label, the viewer and the pull request comment then say `T3 not run`. T0 to T2 still always run and must pass.
+
+### Fixed
+
+- A skipped step beside an accepted one in the same tier no longer blocks the tier. Before, a project with no lint command got no tier at all even when its type check, tests and properties passed.
+- The TypeScript adapter's protocol test no longer fails at random. Two test files rebuilt `dist/` at the same time, so one could start a half-written adapter.
+
+### Known limitations
+
+- mutmut 3 does not run on native Windows, so the Python mutation step is could-not-tell there.
+- CrossHair often runs out of time on functions with loops over strings or large structures. That is reported as could-not-tell, which is why T4 is opt-in.
+- There is no T3 (fuzzing or differential testing) in any adapter yet.
+
 ## [0.2.0] - 2026-12-20
 
 QEDseal moves to the merge gate. A GitHub Action checks every pull request, comments the result, and blocks weakened evidence, and receipts made in CI are signed keylessly with Sigstore so anyone can check them without a key of ours.
