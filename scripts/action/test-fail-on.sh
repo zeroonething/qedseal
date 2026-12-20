@@ -48,6 +48,22 @@ check no "$(should_publish true push refs/heads/feature main r.json)" "never fro
 check no "$(should_publish true push refs/heads/main main '')" "nothing to publish without a receipt"
 check "https://zeroonething.github.io/qedseal/#/a/b/abc" "$(viewer_url a/b abc)" "viewer link"
 
+# push_base <event> <before>
+check abc123 "$(push_base push abc123)" "a push compares with the commit before it"
+no_base() {
+  local got
+  got=$(push_base "$1" "$2")
+  if [[ -z "$got" ]]; then
+    echo "ok   $3"
+  else
+    echo "FAIL $3: got '$got'"
+    failures=$((failures + 1))
+  fi
+}
+no_base push 0000000000000000000000000000000000000000 "a new branch keeps baseRef"
+no_base pull_request abc123 "pull requests keep their own base"
+no_base push "" "a push without a before commit keeps baseRef"
+
 if ((failures)); then
   echo "$failures check(s) failed"
   exit 1

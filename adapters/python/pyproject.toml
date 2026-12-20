@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qedseal-python"
-version = "0.4.0"
+version = "0.4.1"
 description = "QEDseal adapter for Python: runs mypy, ruff or flake8, the project's tests, Hypothesis properties and mutmut, and reports results over the QEDseal adapter protocol."
 readme = "README.md"
 license = "Apache-2.0"

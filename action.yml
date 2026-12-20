@@ -10,7 +10,7 @@ inputs:
     description: Directory inside the repository to run in.
     default: .
   base:
-    description: Base ref or commit for change scoping. Default - the pull request's base commit, else the base ref in qedseal.config.json.
+    description: Base ref or commit for change scoping. Default - the pull request's base commit; on a push, the commit before the push; else the base ref in qedseal.config.json.
     default: ""
   fail-on:
     description: Comma-separated outcomes that fail the job - weakened, refused, could-not-tell - or none.
@@ -76,6 +76,7 @@ runs:
         INPUT_PUBLISH: ${{ inputs.publish }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         PR_NUMBER: ${{ github.event.pull_request.number }}

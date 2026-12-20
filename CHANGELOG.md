@@ -4,6 +4,17 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-21
+
+Published receipts from the default branch now verify with no extra setting.
+
+### Fixed
+
+- On a push, the GitHub Action checks what the push changed: the base is the commit before the push (`github.event.before`), and the config's `baseRef` only for a new branch. In 0.4.0 a push to the default branch was compared with itself, so its published receipt covered no files and `qedseal verify` refused it. If you set `base: ${{ github.event.before }}` as a workaround, you can drop it.
+- Every receipt now includes `qedseal.config.json` as a subject, so a Sigstore signature always has a file to bind to, even when nothing else changed. Earlier receipts still verify.
+- `qedseal verify --repo` and `qedseal fetch` work with a relative `QEDSEAL_HOME`.
+- The fork pull request comment's re-check command no longer ends with a stray space.
+
 ## [0.4.0] - 2026-12-21
 
 Receipts go public. A repository publishes its receipts on a branch of its own, anyone can look them up by owner/repo on a hosted viewer and check them in the browser, and pull requests from forks can arrive with a receipt their author signed.

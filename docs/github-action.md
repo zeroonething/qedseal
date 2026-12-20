@@ -91,7 +91,7 @@ version is already there. The rest works the same as for TypeScript.
 | Input | Default | What it does |
 | --- | --- | --- |
 | `working-directory` | `.` | Where to run, inside the repository. |
-| `base` | the pull request's base commit | Base ref for change scoping. On a push, the config's `baseRef`. |
+| `base` | the pull request's base commit | Base ref for change scoping. On a push, the commit before the push (since 0.4.1), so the run and a published receipt cover what the push changed; for a new branch, the config's `baseRef`. |
 | `fail-on` | `weakened,refused` | Outcomes that fail the job: `weakened`, `refused`, `could-not-tell`, or `none`. A usage or setup error always fails. |
 | `signing` | `auto` | `auto`, `sigstore` or `local`. See below. |
 | `receipt-key` | | PKCS#8 PEM of a receipt key for local signing. Pass it from a secret. |

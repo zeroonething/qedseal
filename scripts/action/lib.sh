@@ -75,3 +75,14 @@ viewer_url() {
   [[ -n "${2:-}" ]] && url="$url/$2"
   echo "$url"
 }
+
+# push_base <event name> <commit before the push>
+# Prints the base for a push: the commit before it, so the run checks what the
+# push changed. Prints nothing for other events and for a new branch (all
+# zeros), which keep the config's baseRef.
+push_base() {
+  local event=$1 before=$2
+  if [[ "$event" == push && -n "$before" && ! "$before" =~ ^0+$ ]]; then
+    echo "$before"
+  fi
+}
