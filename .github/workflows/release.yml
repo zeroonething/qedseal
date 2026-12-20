@@ -4,7 +4,7 @@ name: release
 # Bump the version and the CHANGELOG on develop, merge develop into main, and
 # this workflow tags, builds the binaries, creates the GitHub release, and
 # publishes to npm (qedseal, @qedseal/cli-*, @qedseal/typescript), crates.io,
-# and PyPI (qedseal wheels with the native binary, and qedseal-python).
+# and PyPI (qedseal-cli wheels with the native binary, and qedseal-python).
 #
 # Every output is checked before it is made, so a push without a version bump
 # releases nothing and a rerun finishes a release that stopped half way. A
@@ -133,7 +133,7 @@ jobs:
             esac
           done
           pypi=false
-          for pkg in qedseal qedseal-python; do
+          for pkg in qedseal-cli qedseal-python; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "https://pypi.org/pypi/$pkg/$PYVERSION/json")
             case "$code" in
               200) ;;
@@ -517,7 +517,7 @@ jobs:
           fi
           cargo publish --locked -p qedseal
 
-  # Collects the five qedseal wheels and builds qedseal-python (sdist and
+  # Collects the five qedseal-cli wheels and builds qedseal-python (sdist and
   # wheel), with no publish credential in reach.
   pypi-dist:
     needs: [plan, build]
@@ -543,10 +543,10 @@ jobs:
         run: |
           ls -l dists
           shopt -s nullglob
-          cli=(dists/qedseal-"$PYVERSION"-*.whl)
+          cli=(dists/qedseal_cli-"$PYVERSION"-*.whl)
           adapter=(dists/qedseal_python-"$PYVERSION"-*.whl dists/qedseal_python-"$PYVERSION".tar.gz)
           if (( ${#cli[@]} != 5 || ${#adapter[@]} != 2 )); then
-            echo "::error::expected 5 qedseal wheels and the qedseal-python sdist and wheel for $PYVERSION"
+            echo "::error::expected 5 qedseal-cli wheels and the qedseal-python sdist and wheel for $PYVERSION"
             exit 1
           fi
           uvx twine==7.0.0 check --strict dists/*
@@ -558,7 +558,7 @@ jobs:
           retention-days: 7
 
   # Publishes through PyPI trusted publishing (OIDC) with attestations. No
-  # environment: the PyPI publishers for qedseal and qedseal-python were
+  # environment: the PyPI publishers for qedseal-cli and qedseal-python were
   # registered without one. Files already on PyPI are skipped, so a rerun
   # finishes a release that stopped half way.
   pypi:
