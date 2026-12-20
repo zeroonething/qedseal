@@ -118,19 +118,40 @@ fn cross_machine_produce() {
         .args(["run", "--base", &repo.base])
         .assert()
         .success();
-    let r: Value = serde_json::from_slice(
-        &qedseal(&repo.root, home.path())
-            .arg("receipt")
-            .output()
-            .unwrap()
-            .stdout,
-    )
-    .unwrap();
+    // QEDSEAL_XM_SIGN=sigstore makes the keyless variant (CI job sigstore-produce).
+    let sign = std::env::var("QEDSEAL_XM_SIGN").unwrap_or_else(|_| "local".into());
+    let receipt = qedseal(&repo.root, home.path())
+        .args(["receipt", "--sign", &sign])
+        .output()
+        .unwrap();
+    assert_eq!(
+        receipt.status.code(),
+        Some(0),
+        "{}\n{}",
+        String::from_utf8_lossy(&receipt.stdout),
+        String::from_utf8_lossy(&receipt.stderr)
+    );
+    let r: Value = serde_json::from_slice(&receipt.stdout).unwrap();
     std::fs::write(
         repo.root.join("RECEIPT_PATH"),
         r["receipt"].as_str().unwrap(),
     )
     .unwrap();
+    if sign == "sigstore" {
+        assert_eq!(r["signedWith"], "sigstore", "{r}");
+        assert!(r["rekorLogIndex"].as_u64().is_some(), "{r}");
+        let identity = r["identity"].as_str().unwrap();
+        // The workflow, at any ref, is what a verifier trusts.
+        let workflow = identity.split('@').next().unwrap();
+        std::fs::write(repo.root.join("TRUST_IDENTITY"), workflow).unwrap();
+        // Keep a copy of the receipt for the offline tests in tests/sigstore.rs.
+        std::fs::copy(
+            repo.root.join(r["receipt"].as_str().unwrap()),
+            out.join("sigstore-receipt.json"),
+        )
+        .unwrap();
+        keyless_checks(&repo, home.path(), r["receipt"].as_str().unwrap(), workflow);
+    }
     std::fs::remove_file(repo.root.join("node_modules")).unwrap();
     let status = std::process::Command::new("tar")
         .arg("-cf")
@@ -160,11 +181,13 @@ fn cross_machine_verify() {
     assert!(status.success());
     let receipt = std::fs::read_to_string(dir.path().join("RECEIPT_PATH")).unwrap();
     let home = tempfile::tempdir().unwrap();
-    let result = qedseal(dir.path(), home.path())
-        .args(["verify", receipt.trim(), "--deps-from"])
-        .arg(common::repo_root())
-        .output()
-        .unwrap();
+    let mut cmd = qedseal(dir.path(), home.path());
+    cmd.args(["verify", receipt.trim(), "--deps-from"])
+        .arg(common::repo_root());
+    if let Ok(workflow) = std::fs::read_to_string(dir.path().join("TRUST_IDENTITY")) {
+        cmd.args(["--trust-identity", workflow.trim()]);
+    }
+    let result = cmd.output().unwrap();
     let v: Value = serde_json::from_slice(&result.stdout).unwrap_or(Value::Null);
     println!("{v:#}");
     assert_eq!(
@@ -175,4 +198,71 @@ fn cross_machine_verify() {
     );
     assert_eq!(v["verdict"], "accepted");
     assert_eq!(v["rerunVerdict"], "accepted");
+}
+
+/// Keyless receipt checks that need the real Sigstore services, run right
+/// after signing in CI: a trusted workflow verifies; no trust, the wrong
+/// workflow, a swapped payload, and a damaged bundle are each refused.
+fn keyless_checks(repo: &FixtureRepo, home: &Path, receipt: &str, workflow: &str) {
+    let verify = |path: &str, extra: &[&str]| {
+        let out = qedseal(&repo.root, home)
+            .args(["verify", path, "--no-rerun"])
+            .args(extra)
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.code(), text)
+    };
+    let (code, text) = verify(receipt, &["--trust-identity", workflow]);
+    assert_eq!(code, Some(0), "trusted workflow: {text}");
+    let (code, text) = verify(receipt, &[]);
+    assert_eq!(code, Some(1), "untrusted: {text}");
+    assert!(text.contains("untrusted-signer"), "{text}");
+    let other = format!("{}/other.yml", workflow.rsplit_once('/').unwrap().0);
+    let (code, text) = verify(receipt, &["--trust-identity", &other]);
+    assert_eq!(code, Some(1), "other workflow: {text}");
+
+    let original: Value =
+        serde_json::from_str(&std::fs::read_to_string(repo.root.join(receipt)).unwrap()).unwrap();
+    let write = |name: &str, v: &Value| {
+        std::fs::write(repo.root.join(name), serde_json::to_string(v).unwrap()).unwrap();
+        name.to_string()
+    };
+    // A different payload in the receipt's own envelope.
+    let mut swapped = original.clone();
+    {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let payload = b64
+            .decode(swapped["envelope"]["payload"].as_str().unwrap())
+            .unwrap();
+        let mut st: Value = serde_json::from_slice(&payload).unwrap();
+        st["predicate"]["result"]["verdict"] = Value::String("refused".into());
+        swapped["envelope"]["payload"] =
+            Value::String(b64.encode(serde_json::to_vec(&st).unwrap()));
+    }
+    let (code, text) = verify(
+        &write("swapped.json", &swapped),
+        &["--trust-identity", workflow],
+    );
+    assert_eq!(code, Some(1), "swapped payload: {text}");
+    // A damaged signature inside the bundle.
+    let mut damaged = original.clone();
+    let sig = damaged["signer"]["sigstoreBundle"]["dsseEnvelope"]["signatures"][0]["sig"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let flipped = if sig.starts_with('A') { "B" } else { "A" };
+    damaged["signer"]["sigstoreBundle"]["dsseEnvelope"]["signatures"][0]["sig"] =
+        Value::String(format!("{flipped}{}", &sig[1..]));
+    let (code, text) = verify(
+        &write("damaged.json", &damaged),
+        &["--trust-identity", workflow],
+    );
+    assert_eq!(code, Some(1), "damaged bundle: {text}");
+    println!("keyless checks passed for {workflow}");
 }

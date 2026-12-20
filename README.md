@@ -86,6 +86,32 @@ export default defineSpec({
 });
 ```
 
+## On pull requests (GitHub Action)
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write # the QEDseal comment
+  id-token: write # Sigstore keyless signing
+steps:
+  - uses: actions/checkout@v6
+    with:
+      fetch-depth: 0
+  - run: npm ci
+  - uses: zeroonething/qedseal@v0
+```
+
+Every pull request gets a check, one comment (updated on each push) with a
+badge such as `QEDseal: T2/S3 accepted`, every changed function's tier and spec
+label, and any weakened evidence with file and line. In a public repository the
+receipt is signed keylessly with Sigstore for the workflow's identity and
+recorded in the Rekor transparency log, so there is no key to keep. The check
+fails when evidence was weakened or a claim was refused; make it required and
+such a pull request cannot be merged. Run `npx qedseal init --github` once so
+`qedseal verify` trusts the workflow. Setup, inputs, private repositories and
+forks: [docs/github-action.md](docs/github-action.md). A live example:
+[zeroonething/qedseal-demo](https://github.com/zeroonething/qedseal-demo).
+
 ## For agents
 
 QEDseal is built to be driven by an agent and checked by a human.
@@ -127,9 +153,11 @@ adapter today.
 
 ## What a receipt proves, and what it doesn't
 
-A receipt is an in-toto statement in a DSSE envelope, signed with an Ed25519 key
+A receipt is an in-toto statement in a DSSE envelope, signed with a local
+Ed25519 key or, in CI, keylessly with Sigstore
 ([docs/receipt-format-v0.md](docs/receipt-format-v0.md)). `qedseal verify`
-checks the signer against the repository's config, checks every file digest,
+checks the signer (the key, or the Sigstore certificate, Rekor entry and
+workflow identity) against the repository's config, checks every file digest,
 then re-runs every claim in a clean checkout with the same seed and settings
 and compares the results. A receipt that was edited, or signed on a machine
 that lied, does not survive that.
@@ -141,11 +169,11 @@ approve them. [docs/trust-model.md](docs/trust-model.md) has the details.
 
 ## Status
 
-0.1.0 is the first release. It does TypeScript and JavaScript, tiers T0 to T2,
-local signing, the viewer, MCP and the Agent Skill. Not there yet are Sigstore
-keyless signing, the GitHub Action, other languages, and the proof tiers (T5
-Dafny, T6 Lean or AnTT). The end-to-end tests run on Linux and macOS, and
-Windows is only built so far.
+0.2.0 adds the GitHub Action and Sigstore keyless signing to 0.1.0's
+TypeScript and JavaScript support, tiers T0 to T2, local signing, the viewer,
+MCP and the Agent Skill. Not there yet are other languages, a hosted receipt
+viewer, and the proof tiers (T5 Dafny, T6 Lean or AnTT). The end-to-end tests
+run on Linux and macOS, and Windows is only built so far.
 
 ## Install other ways
 

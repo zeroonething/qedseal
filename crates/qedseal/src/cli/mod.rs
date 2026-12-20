@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod init;
 pub mod mcp;
 pub mod receipt;
+pub mod report;
 pub mod run;
 pub mod scope;
 pub mod spec;
@@ -48,6 +49,8 @@ pub enum Commands {
     Run(run::Args),
     /// Write a signed receipt for the last run.
     Receipt(receipt::Args),
+    /// Render the last run or a receipt as Markdown (PR comment) or JSON.
+    Report(report::Args),
     /// Check a receipt's signature and digests, then re-run its claims.
     Verify(verify::Args),
     /// Open a receipt in the local viewer.
@@ -72,6 +75,7 @@ fn dispatch(cli: Cli, g: &Globals) -> QedResult<i32> {
         Commands::Spec(a) => spec::run(a, g),
         Commands::Run(a) => run::run(a, g),
         Commands::Receipt(a) => receipt::run(a, g),
+        Commands::Report(a) => report::run(a, g),
         Commands::Verify(a) => verify::run(a, g),
         Commands::View(a) => view::run(a, g),
         Commands::Mcp(a) => mcp::run(a, g),

@@ -36,6 +36,8 @@ rmcp = { version = "3", features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "process", "time"] }
 tiny_http = "0.12"
 regex = "1"
+sigstore-sign = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
+sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

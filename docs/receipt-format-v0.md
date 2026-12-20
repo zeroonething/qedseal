@@ -31,7 +31,19 @@ re-check it with `qedseal verify`.
 - `signer.publicKeyPem` is a convenience. A verifier must decide on its own
   whether to trust the key (`qedseal verify` uses the receipt keys trusted by
   `qedseal.config.json` at the receipt's commit, plus `--trust-key`).
-- `kind` is `local-key` in 0.1.0. `sigstore` is reserved for keyless signing.
+- `kind` is `local-key` or (since 0.2.0) `sigstore`.
+- A `sigstore` signer carries `sigstoreBundle`, a Sigstore bundle v0.3 whose
+  `dsseEnvelope` is the receipt's `envelope` (payload type
+  `application/vnd.in-toto+json`, ECDSA P-256 signature from a short-lived
+  Fulcio certificate) and whose `verificationMaterial` holds the certificate and
+  the Rekor transparency-log entry with its inclusion proof. `identity` is the
+  certificate's subject alternative name (for GitHub Actions, the workflow URI
+  with its ref) and `issuer` the OIDC issuer. `keyid` is `sigstore:` followed by
+  the first 16 hex characters of the SHA-256 of the certificate. A verifier trusts
+  a `sigstore` receipt by its identity and issuer (`trustedIdentities` in
+  `qedseal.config.json` at the receipt's commit, or `--trust-identity`), never by
+  `keyid`. The statement must have at least one `sha256` subject, the artifact
+  the Sigstore signature is bound to; every receipt has one per changed file.
 
 ## The statement
 
