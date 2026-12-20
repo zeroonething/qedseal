@@ -236,6 +236,7 @@ jobs:
       - name: Notes
         id: notes
         env:
+          GH_TOKEN: ${{ github.token }}
           REF: ${{ needs.plan.outputs.ref }}
           VERSION: ${{ needs.plan.outputs.version }}
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
