@@ -9,11 +9,13 @@
     "node": ">=22.12.0"
   },
   "scripts": {
+    "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types --no-warnings=ExperimentalWarning test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }

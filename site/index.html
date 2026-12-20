@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://raw.githubusercontent.com https://api.github.com https://rekor.sigstore.dev; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>QEDseal receipts</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="site">
+  <nav aria-label="Site">
+    <a class="brand" href="#/">QEDseal receipts</a>
+    <a href="https://github.com/zeroonething/qedseal" rel="noopener noreferrer">Source</a>
+  </nav>
+</header>
+<main id="app" tabindex="-1">
+  <noscript><p>The receipt viewer needs JavaScript to fetch and check receipts. Without it, run <code>qedseal verify --repo &lt;owner&gt;/&lt;repo&gt; &lt;commit&gt;</code>.</p></noscript>
+</main>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<footer class="site">
+  <p>Static page: no cookies, no tokens, no analytics. Data is read anonymously from each repository's <code>qedseal-receipts</code> branch on raw.githubusercontent.com.</p>
+</footer>
+</body>
+</html>
