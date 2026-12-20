@@ -220,7 +220,7 @@ fn an_untrusted_signer_fails_unless_trusted_explicitly() {
         &VerifyOptions {
             rerun: false,
             trust_keys: vec![pem],
-            deps_from: None,
+            ..Default::default()
         },
     )
     .unwrap();

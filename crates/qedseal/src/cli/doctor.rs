@@ -135,7 +135,11 @@ pub fn doctor(cwd: &std::path::Path) -> DoctorReport {
     }
     DoctorReport {
         version: crate::VERSION.into(),
-        signing_mode: "local Ed25519 key".into(),
+        signing_mode: if crate::crypto::sigstore::actions_oidc_available() {
+            "auto: Sigstore keyless (CI OIDC token available)".into()
+        } else {
+            "auto: local Ed25519 key (no CI OIDC token)".into()
+        },
         checks,
         tools,
     }

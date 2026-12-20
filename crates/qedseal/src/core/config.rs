@@ -29,6 +29,17 @@ pub struct TrustedKey {
     pub owner: Option<String>,
 }
 
+/// A keyless (Sigstore) signer trusted to sign receipts: the certificate's
+/// OIDC issuer and identity. An identity without `@` is a workflow trusted at
+/// any ref, e.g. `https://github.com/o/r/.github/workflows/qedseal.yml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedIdentity {
+    pub role: KeyRole,
+    pub issuer: String,
+    pub identity: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterConfig {
@@ -57,6 +68,9 @@ pub struct QedConfig {
     pub settings: RunSettings,
     #[serde(default)]
     pub trusted_keys: Vec<TrustedKey>,
+    /// Sigstore identities trusted to sign receipts (CI workflows).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_identities: Vec<TrustedIdentity>,
     pub verify: VerifyConfig,
     /// Opaque settings passed to the adapter unchanged (e.g. tsconfig, testCommand).
     #[serde(default)]
@@ -77,6 +91,7 @@ impl QedConfig {
             base_ref: "main".into(),
             settings: RunSettings::default(),
             trusted_keys: Vec::new(),
+            trusted_identities: Vec::new(),
             verify: VerifyConfig {
                 install_command: vec!["npm".into(), "ci".into()],
             },
