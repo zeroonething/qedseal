@@ -40,7 +40,7 @@ pub enum SpecCommand {
     },
     /// Approve a spec file (human only: needs a terminal and the approval key passphrase).
     Approve {
-        /// The spec file, e.g. src/pricing.qed.ts.
+        /// The spec file, e.g. src/pricing.qed.ts or src/shop/pricing.qed.py.
         spec_file: String,
         /// Record an unsigned review (S2) instead of a signed approval (S3).
         #[arg(long)]

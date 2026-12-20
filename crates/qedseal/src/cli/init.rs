@@ -21,7 +21,10 @@ pub struct Args {
     /// Base ref for change scoping (default: the repository's main branch).
     #[arg(long)]
     pub base: Option<String>,
-    /// Adapter command to use instead of the TypeScript adapter, e.g. --adapter-command node --adapter-command my-adapter.js
+    /// The adapter to set up: typescript or python (default: chosen from the project's files).
+    #[arg(long, value_parser = ["typescript", "python"])]
+    pub adapter: Option<String>,
+    /// Adapter command to use instead of a shipped adapter, e.g. --adapter-command node --adapter-command my-adapter.js
     #[arg(long = "adapter-command", num_args = 1)]
     pub adapter_command: Vec<String>,
     /// Adapter id recorded in receipts (with --adapter-command).
@@ -47,6 +50,8 @@ pub struct Args {
 #[derive(Debug, Clone, Default)]
 pub struct InitOptions {
     pub base: Option<String>,
+    /// A shipped adapter to use (`typescript`, `python`) instead of detection.
+    pub adapter: Option<String>,
     pub adapter_command: Vec<String>,
     pub adapter_id: Option<String>,
     pub agents_md: bool,
@@ -183,8 +188,19 @@ pub fn init_repo(cwd: &Path, opts: &InitOptions) -> QedResult<InitReport> {
     let mut config = if existing {
         load_config(&root)?
     } else {
-        QedConfig::typescript_default()
+        QedConfig::default_for(&root)
     };
+    if let Some(id) = &opts.adapter {
+        let chosen = QedConfig::for_adapter(id, &root).ok_or_else(|| {
+            QedError::new(ErrorKind::Usage, format!("unknown adapter `{id}`"))
+                .next("qedseal init --adapter typescript|python")
+        })?;
+        if config.adapter.id != chosen.adapter.id {
+            config.adapter = chosen.adapter;
+            config.verify = chosen.verify;
+            config.adapter_config = serde_json::json!({});
+        }
+    }
     if !opts.adapter_command.is_empty() {
         config.adapter.command = opts.adapter_command.clone();
         config.adapter.id = opts.adapter_id.clone().unwrap_or_else(|| "custom".into());
@@ -305,6 +321,7 @@ pub fn init_repo(cwd: &Path, opts: &InitOptions) -> QedResult<InitReport> {
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
     let opts = InitOptions {
         base: args.base,
+        adapter: args.adapter,
         adapter_command: args.adapter_command,
         adapter_id: args.adapter_id,
         agents_md: args.agents_md,

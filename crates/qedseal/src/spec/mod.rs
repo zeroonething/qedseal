@@ -4,6 +4,7 @@ pub mod approve;
 pub mod discover;
 pub mod draft;
 pub mod label;
+pub mod pydiscover;
 
 pub use discover::{
     SpecFile, SpecProperty, parse_spec, source_path_for, spec_for_source, spec_path_for,

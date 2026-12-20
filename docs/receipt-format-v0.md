@@ -97,6 +97,12 @@ that exists at head, with the SHA-256 of its content at that commit.
 }
 ```
 
+A claim whose spec opts in to the T4 check has `"t4": true` in its `spec`
+and a T4 step after its T2 steps, for example
+`{ "tier": "T4", "step": "crosshair", "verdict": "accepted", "details": { "propertiesChecked": 4, "propertiesConfirmed": 4, "perConditionTimeoutS": 30 } }`.
+When the spec does not opt in, the field is left out, so 0.1.0 and 0.2.0
+receipts read the same as before.
+
 Field meanings follow [docs/trust-model.md](trust-model.md) and the adapter
 protocol ([docs/adapter-protocol.md](adapter-protocol.md)). `verdict` values are
 `accepted`, `refused`, `could-not-tell` and `skipped`. Weakening `kind` values

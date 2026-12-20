@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const INSTRUCTIONS: &str = "QEDseal checks AI-written code changes and signs a receipt of what was verified. \
-Loop: qedseal_scope to see changed functions; qedseal_spec_list for their specs and labels; qedseal_spec_draft to add a spec for a function with none, then fill in fast-check properties in the spec file; \
+Loop: qedseal_scope to see changed functions; qedseal_spec_list for their specs and labels; qedseal_spec_draft to add a spec for a function with none, then fill in properties in the spec file (fast-check in *.qed.ts, Hypothesis in *.qed.py); \
 ask the human to approve the spec in a terminal (`qedseal spec approve <file>`) - you cannot approve specs; commit; qedseal_run; qedseal_explain for anything refused; qedseal_receipt; report each claim as tier/spec label (e.g. T2/S3). \
 Never weaken tests, assertions, specs, thresholds or types to make a run pass: QEDseal detects it and refuses the run. A could-not-tell verdict means a check did not finish; report it as unknown, not as a pass.";
 
@@ -64,7 +64,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             "qedseal_spec_draft",
-            "Add a draft spec entry for a changed function to its *.qed.ts file. The draft fails on purpose until you write real fast-check properties; it stays S1 until a human approves it.",
+            "Add a draft spec entry for a changed function to its spec file (*.qed.ts with fast-check, *.qed.py with Hypothesis). The draft fails on purpose until you write real properties; it stays S1 until a human approves it.",
             schema(
                 json!({ "function": { "type": "string", "description": "Function name, e.g. applyDiscount or Cart.total." }, "file": { "type": "string", "description": "Source file defining it, if ambiguous." }, "base": base_prop() }),
                 &["function"],

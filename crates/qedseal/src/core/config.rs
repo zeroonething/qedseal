@@ -99,6 +99,86 @@ impl QedConfig {
         }
     }
 
+    /// The Python adapter (`qedseal-python`), run with the project's own
+    /// interpreter: through `uv run` or `poetry run` when the project locks its
+    /// environment with them, otherwise the `python3` on PATH (an activated
+    /// virtualenv or CI's setup-python). `-P` keeps project files such as a
+    /// local `json.py` from shadowing the standard library inside the adapter.
+    pub fn python_default(root: &Path) -> Self {
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        let adapter = ["python", "-P", "-m", "qedseal_python"];
+        let (runner, install): (Vec<&str>, Vec<String>) = if root.join("uv.lock").exists() {
+            (
+                vec!["uv", "run", "--frozen"],
+                vec!["uv".into(), "sync".into(), "--frozen".into()],
+            )
+        } else if root.join("poetry.lock").exists() {
+            (
+                vec!["poetry", "run"],
+                vec!["poetry".into(), "install".into()],
+            )
+        } else {
+            let install = if root.join("requirements.txt").exists() {
+                vec!["-m", "pip", "install", "-r", "requirements.txt"]
+            } else {
+                vec!["-m", "pip", "install", "-e", "."]
+            };
+            (
+                Vec::new(),
+                std::iter::once(python)
+                    .chain(install)
+                    .map(String::from)
+                    .collect(),
+            )
+        };
+        let mut command: Vec<String> = runner.into_iter().map(String::from).collect();
+        if command.is_empty() {
+            command.push(python.into());
+        } else {
+            command.push(adapter[0].into());
+        }
+        command.extend(adapter[1..].iter().map(|s| s.to_string()));
+        QedConfig {
+            adapter: AdapterConfig {
+                id: "python".into(),
+                command,
+            },
+            verify: VerifyConfig {
+                install_command: install,
+            },
+            ..Self::typescript_default()
+        }
+    }
+
+    /// The default config for an adapter id QEDseal ships (`typescript`, `python`).
+    pub fn for_adapter(id: &str, root: &Path) -> Option<Self> {
+        match id {
+            "typescript" => Some(Self::typescript_default()),
+            "python" => Some(Self::python_default(root)),
+            _ => None,
+        }
+    }
+
+    /// The default config for a project, by its files: Python when it has
+    /// Python project files and no `tsconfig.json`/`package.json`, TypeScript
+    /// otherwise. `qedseal init --adapter` overrides the choice.
+    pub fn default_for(root: &Path) -> Self {
+        let has = |f: &str| root.join(f).exists();
+        let python = [
+            "pyproject.toml",
+            "setup.py",
+            "setup.cfg",
+            "requirements.txt",
+        ]
+        .iter()
+        .any(|f| has(f));
+        if python && !has("tsconfig.json") && !has("package.json") {
+            Self::python_default(root)
+        } else {
+            Self::typescript_default()
+        }
+    }
+
     pub fn trusted(&self, role: KeyRole) -> impl Iterator<Item = &TrustedKey> {
         self.trusted_keys.iter().filter(move |k| k.role == role)
     }

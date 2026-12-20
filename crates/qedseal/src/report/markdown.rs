@@ -90,8 +90,16 @@ fn tier_text(t: Option<Tier>) -> String {
     t.map_or_else(|| "--".to_string(), |t| t.to_string())
 }
 
+/// `T2/S3`; a tier reached over a tier nothing ran at says so: `T4/S3 (T3 not run)`.
 fn claim_label(c: &Claim) -> String {
-    format!("{}/{}", tier_text(c.tier), c.spec_label)
+    let gaps = crate::core::verdict::tiers_not_run(&c.steps, c.tier);
+    let pair = format!("{}/{}", tier_text(c.tier), c.spec_label);
+    if gaps.is_empty() {
+        pair
+    } else {
+        let names: Vec<String> = gaps.iter().map(Tier::to_string).collect();
+        format!("{pair} ({} not run)", names.join(", "))
+    }
 }
 
 /// `<weakest tier>/<weakest spec label> <verdict>`, or `no claims <verdict>`.
@@ -340,7 +348,7 @@ pub fn to_markdown(r: &RunResult, receipt: Option<&ReceiptInfo>) -> String {
         ),
     }
     md.push_str(
-        "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold. \
+        "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold, T4 a bounded symbolic check covered every path (T3 has no adapter yet, so it shows as not run). \
 Spec labels: S0 no spec, S1 spec not approved by a human, S2 spec reviewed by a human (unsigned), S3 spec approved and signed by a human. \
 `--` means not even T0 was reached.</sub>\n",
     );

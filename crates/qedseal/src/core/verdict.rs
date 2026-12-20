@@ -51,21 +51,54 @@ pub fn combine(verdicts: impl IntoIterator<Item = Verdict>) -> Verdict {
     }
 }
 
-/// The highest tier reached: every step at that tier and below was accepted.
-/// A tier with no steps, or only skipped steps, stops the climb.
+/// Tiers from T3 up are checks an adapter may or may not offer (T3 has no
+/// adapter yet). One with no steps at all is passed over, so a T4 check can
+/// count above it; T0-T2 always run and must each pass.
+fn optional(tier: Tier) -> bool {
+    tier >= Tier::T3
+}
+
+/// The highest tier reached: at that tier and every one below, at least one
+/// step was accepted and every other step was accepted or skipped (a skipped
+/// step does not apply, such as lint with no linter configured). A tier with
+/// only skipped steps stops the climb, and so does a T0-T2 tier with no steps;
+/// an optional tier (T3 and up) with no steps is passed over.
 pub fn highest_tier(steps: &[StepResult]) -> Option<Tier> {
     let mut reached = None;
     for tier in Tier::ALL {
         let mut at = steps.iter().filter(|s| s.tier == tier).peekable();
         if at.peek().is_none() {
+            if optional(tier) {
+                continue;
+            }
             break;
         }
-        if !at.all(|s| s.verdict == Verdict::Accepted) {
+        let mut accepted = false;
+        for s in at {
+            match s.verdict {
+                Verdict::Accepted => accepted = true,
+                Verdict::Skipped => {}
+                Verdict::Refused | Verdict::CouldNotTell => return reached,
+            }
+        }
+        if !accepted {
             break;
         }
         reached = Some(tier);
     }
     reached
+}
+
+/// Tiers below `reached` that were passed over because nothing ran at them,
+/// so a claim can say "T3 not run" beside a T4 label.
+pub fn tiers_not_run(steps: &[StepResult], reached: Option<Tier>) -> Vec<Tier> {
+    let Some(reached) = reached else {
+        return Vec::new();
+    };
+    Tier::ALL
+        .into_iter()
+        .filter(|t| *t < reached && !steps.iter().any(|s| s.tier == *t))
+        .collect()
 }
 
 pub fn claim_verdict(steps: &[StepResult]) -> Verdict {

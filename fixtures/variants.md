@@ -70,3 +70,26 @@ exact-formula property and are killed. Tests and the existing properties still
 pass: the code is not wrong for the inputs they check, it is simply
 unspecified, which is what a mutation score below the threshold is meant to
 expose.
+
+## The Python fixture
+
+`fixtures/example-python` is a small src-layout package (`src/shop`):
+`pricing.py` holds `clamp`, `apply_discount` (whole cents, half-up rounding)
+and `Cart.total`; `api.py` calls them the way a FastAPI route handler
+(`quote`) and a Django view (`quote_view`) would, without either framework.
+`tests/test_pricing.py` holds pytest tests. `src/shop/pricing.qed.py` is the
+spec: 4 Hypothesis properties for `clamp` and 4 for `apply_discount`,
+`num_runs=200`, and `t4=["clamp"]`, so `clamp` also gets the CrossHair T4
+check (over unbounded ints, from the type annotations).
+
+`crates/qedseal/tests/python_e2e.rs` copies it into a temporary git
+repository, runs `qedseal init` (which picks the python adapter), approves the
+spec with a human key and commits that as the base. The adapter and the tools
+come from `adapters/python/.venv`, put first on PATH; without that venv the
+tests say so and pass without running.
+
+| Test | Head change | Expected |
+| --- | --- | --- |
+| clean | Correct refactors of `clamp` and `apply_discount`. | accepted; `apply_discount` T2/S3, `clamp` T4/S3 (CrossHair confirmed every path; the label says T3 not run); the signed receipt verifies. |
+| CrossHair bug | `clamp` returns `hi + 1` when `x - lo == 104729 and hi - x == 3`, far outside the properties' generated range. Mutation threshold 0 at base, since that branch's mutants cannot be killed by in-range examples. | T2 properties accepted; T4 refused with a counterexample; claim stays T2; run refused. |
+| weakenings | A deleted assert, a new `@pytest.mark.skip`, `num_runs` lowered, a property and the T4 opt-in removed, a new `# type: ignore`. | refused, each kind reported with file and line. |

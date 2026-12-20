@@ -1,15 +1,39 @@
-//! Tree-sitter TypeScript parsing shared by scoping, spec discovery and
-//! weakening detection.
+//! Tree-sitter parsing shared by scoping, spec discovery and weakening
+//! detection. The language is chosen per file by its extension: TypeScript and
+//! JavaScript, or Python.
 
 use super::errors::{ErrorKind, QedError, QedResult};
 use sha2::{Digest, Sha256};
 use tree_sitter::{Node, Parser, Tree};
 
-/// Parse TypeScript (or TSX when `path` ends in .tsx/.jsx). JavaScript parses
-/// with the TypeScript grammar too.
+/// The languages QEDseal reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    TypeScript,
+    Python,
+}
+
+impl Lang {
+    /// The language of a path, by extension; `None` for anything else.
+    pub fn of(path: &str) -> Option<Lang> {
+        if is_ts_like(path) {
+            Some(Lang::TypeScript)
+        } else if is_python(path) {
+            Some(Lang::Python)
+        } else {
+            None
+        }
+    }
+}
+
+/// Parse a source file with the grammar its extension calls for: Python for
+/// .py, TSX for .tsx/.jsx, TypeScript otherwise (JavaScript parses with the
+/// TypeScript grammar too).
 pub fn parse(source: &str, path: &str) -> QedResult<Tree> {
     let mut parser = Parser::new();
-    let lang = if path.ends_with(".tsx") || path.ends_with(".jsx") {
+    let lang = if is_python(path) {
+        tree_sitter_python::LANGUAGE
+    } else if path.ends_with(".tsx") || path.ends_with(".jsx") {
         tree_sitter_typescript::LANGUAGE_TSX
     } else {
         tree_sitter_typescript::LANGUAGE_TYPESCRIPT
@@ -54,7 +78,23 @@ pub fn is_ts_like(path: &str) -> bool {
         && !path.ends_with(".d.ts")
 }
 
+/// Python source (`.py`); stub files (`.pyi`) hold no behaviour and are left out.
+pub fn is_python(path: &str) -> bool {
+    path.ends_with(".py")
+}
+
+/// Is this a test file? TypeScript: `*.test.*`, `*.spec.*`, `__tests__/`.
+/// Python: pytest's defaults `test_*.py` and `*_test.py`, `conftest.py`, and
+/// anything under a `tests/` directory.
 pub fn is_test_file(path: &str) -> bool {
+    if is_python(path) {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        return name.starts_with("test_")
+            || name.ends_with("_test.py")
+            || name == "conftest.py"
+            || path.starts_with("tests/")
+            || path.contains("/tests/");
+    }
     path.contains(".test.")
         || path.contains(".spec.")
         || path.contains("/__tests__/")

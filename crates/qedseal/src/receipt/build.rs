@@ -2,7 +2,7 @@
 //! changed file, and whose predicate is the run result (docs/receipt-format-v0.md).
 
 use crate::core::errors::{ErrorKind, QedError, QedResult};
-use crate::core::tsparse::sha256_hex;
+use crate::core::syntax::sha256_hex;
 use crate::core::types::{
     IN_TOTO_STATEMENT_TYPE, InTotoStatement, InTotoSubject, RECEIPT_PREDICATE_TYPE,
     ReceiptPredicate, RunResult,
