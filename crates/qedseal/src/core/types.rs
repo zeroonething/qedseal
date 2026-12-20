@@ -5,7 +5,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Assurance tiers. 0.1.0 implements T0-T2; T3-T6 are reserved names.
+/// Assurance tiers. T0-T2 run for every adapter; T4 runs where an adapter
+/// offers it (the Python adapter, through CrossHair); T3, T5 and T6 are
+/// reserved names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Tier {
     T0,
@@ -152,6 +154,9 @@ pub struct SpecRef {
     pub label: SpecLabel,
     /// Property names declared for this function.
     pub properties: Vec<String>,
+    /// The spec opts this function in to the T4 check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub t4: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

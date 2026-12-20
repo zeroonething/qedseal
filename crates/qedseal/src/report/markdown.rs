@@ -90,8 +90,16 @@ fn tier_text(t: Option<Tier>) -> String {
     t.map_or_else(|| "--".to_string(), |t| t.to_string())
 }
 
+/// `T2/S3`; a tier reached over a tier nothing ran at says so: `T4/S3 (T3 not run)`.
 fn claim_label(c: &Claim) -> String {
-    format!("{}/{}", tier_text(c.tier), c.spec_label)
+    let gaps = crate::core::verdict::tiers_not_run(&c.steps, c.tier);
+    let pair = format!("{}/{}", tier_text(c.tier), c.spec_label);
+    if gaps.is_empty() {
+        pair
+    } else {
+        let names: Vec<String> = gaps.iter().map(Tier::to_string).collect();
+        format!("{pair} ({} not run)", names.join(", "))
+    }
 }
 
 /// `<weakest tier>/<weakest spec label> <verdict>`, or `no claims <verdict>`.

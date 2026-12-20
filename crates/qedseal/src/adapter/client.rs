@@ -232,6 +232,29 @@ impl AdapterClient {
         self.request("t2", p, Self::step_timeout(settings) * 2)
     }
 
+    /// The T4 check for one function. `Ok(None)` when the adapter has no T4
+    /// check: per the protocol it answers a `usage` error whose message starts
+    /// with "unknown method".
+    pub fn t4(
+        &mut self,
+        settings: &RunSettings,
+        function: &FunctionRef,
+        spec: &SpecRef,
+    ) -> QedResult<Option<Vec<StepResult>>> {
+        let p = json!({
+            "root": self.root.display().to_string(),
+            "adapterConfig": self.adapter_config,
+            "settings": settings,
+            "function": function,
+            "spec": spec,
+        });
+        match self.request("t4", p, Self::step_timeout(settings)) {
+            Ok(steps) => Ok(Some(steps)),
+            Err(e) if e.message.contains("failed (usage): unknown method") => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Ask the adapter to exit, then make sure it has.
     pub fn shutdown(mut self) {
         let _: QedResult<Value> = self.request("shutdown", json!({}), Duration::from_secs(5));

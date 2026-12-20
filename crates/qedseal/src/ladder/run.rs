@@ -61,6 +61,44 @@ fn skipped_t2(summary: String) -> StepResult {
     }
 }
 
+/// The T4 check for a function whose approved spec opts in. It runs only once
+/// T2 passed, since the climb could not reach T4 otherwise.
+fn t4_steps(
+    a: &mut AdapterClient,
+    settings: &RunSettings,
+    f: &FunctionRef,
+    s: &SpecRef,
+    steps: &mut Vec<StepResult>,
+) {
+    let skipped = |summary: String| StepResult {
+        tier: Tier::T4,
+        step: "t4".into(),
+        verdict: Verdict::Skipped,
+        summary,
+        details: Default::default(),
+        command: None,
+        duration_ms: None,
+    };
+    let t2_passed = steps
+        .iter()
+        .filter(|x| x.tier <= Tier::T2)
+        .all(|x| x.verdict == Verdict::Accepted);
+    if !t2_passed {
+        steps.push(skipped(
+            "T4 did not run: a lower tier did not pass".to_string(),
+        ));
+        return;
+    }
+    match a.t4(settings, f, s) {
+        Ok(Some(mut t4)) => steps.append(&mut t4),
+        Ok(None) => steps.push(skipped(format!(
+            "the spec in {} opts in to T4, but this adapter has no T4 check",
+            s.file
+        ))),
+        Err(e) => steps.push(adapter_failure_step(Tier::T4, &e)),
+    }
+}
+
 /// Spec entry key for a function: the method name for `Class.method`.
 fn spec_key(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
@@ -164,6 +202,7 @@ fn claim_for(
             hash: s.hash.clone(),
             label: label(config, &approvals, &s.file, Some(&s.hash)),
             properties: props.iter().map(|p| p.name.clone()).collect(),
+            t4: s.t4.iter().any(|n| n == spec_key(&f.name)),
         }),
         Ok(None) => None,
         Err(e) => {
@@ -194,10 +233,15 @@ fn claim_for(
                 Tier::T2,
                 &QedError::new(ErrorKind::AdapterFailed, "the adapter is not running"),
             )),
-            (Some(s), Some(a)) => match a.t2(settings, f, s) {
-                Ok(mut t2) => steps.append(&mut t2),
-                Err(e) => steps.push(adapter_failure_step(Tier::T2, &e)),
-            },
+            (Some(s), Some(a)) => {
+                match a.t2(settings, f, s) {
+                    Ok(mut t2) => steps.append(&mut t2),
+                    Err(e) => steps.push(adapter_failure_step(Tier::T2, &e)),
+                }
+                if s.t4 {
+                    t4_steps(a, settings, f, s, &mut steps);
+                }
+            }
         }
     }
     Ok(Claim {

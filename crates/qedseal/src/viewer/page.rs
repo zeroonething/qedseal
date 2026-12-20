@@ -31,7 +31,19 @@ fn verdict_words(v: Verdict) -> &'static str {
 
 fn claim_html(c: &Claim) -> String {
     let tier = c.tier.map_or("none".to_string(), |t| t.to_string());
-    let tier_meaning = c.tier.map_or("not even T0 passed", Tier::meaning);
+    let gaps = crate::core::verdict::tiers_not_run(&c.steps, c.tier);
+    let tier_meaning = match (c.tier, gaps.is_empty()) {
+        (None, _) => "not even T0 passed".to_string(),
+        (Some(t), true) => t.meaning().to_string(),
+        (Some(t), false) => {
+            let names: Vec<String> = gaps.iter().map(Tier::to_string).collect();
+            format!(
+                "{} ({} not run: no adapter offers it)",
+                t.meaning(),
+                names.join(", ")
+            )
+        }
+    };
     let mut steps = String::new();
     for s in &c.steps {
         let details = if s.details.is_empty() {
@@ -158,7 +170,7 @@ document.getElementById("recheck").onclick = async () => {
 <h1>QEDseal receipt <code>{short}</code></h1>
 <p class="meta">{receipt} · commit <code>{head}</code> · base <code>{base}</code> · adapter {adapter} · created {created}</p>
 <p><b>Overall:</b> <span class="{vc}">{verdict}</span>. <b>Signature:</b> {status} Signed by <code>{signer}</code>.</p>
-<p class="legend">Each claim reads as tier/spec label. The tier says how far up the ladder the function got (T0 types and lint, T1 tests, T2 approved properties plus mutation testing). The spec label says how much a human stands behind the spec (S0 none, S1 not approved, S2 reviewed, S3 approved and signed). A claim is never stronger than either half.</p>
+<p class="legend">Each claim reads as tier/spec label. The tier says how far up the ladder the function got (T0 types and lint, T1 tests, T2 approved properties plus mutation testing, T4 a bounded symbolic check that covered every path; a tier no adapter offers, such as T3, is shown as not run). The spec label says how much a human stands behind the spec (S0 none, S1 not approved, S2 reviewed, S3 approved and signed). A claim is never stronger than either half.</p>
 {claims}
 <h2>Weakened evidence</h2>
 {weakenings}
