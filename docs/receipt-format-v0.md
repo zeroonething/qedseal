@@ -65,7 +65,10 @@ re-check it with `qedseal verify`.
 ```
 
 Subjects are the head commit, then every file changed between base and head
-that exists at head, with the SHA-256 of its content at that commit.
+that exists at head, with the SHA-256 of its content at that commit. Since
+0.4.1, `qedseal.config.json` at head is always a subject too (it is the file that
+says which signers to trust), so every receipt has a sha256 subject for a
+Sigstore signature to bind to, even when nothing else changed.
 
 ## The run result
 

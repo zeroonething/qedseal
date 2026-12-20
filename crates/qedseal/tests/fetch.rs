@@ -229,3 +229,19 @@ fn mcp_fetch_receipt_returns_the_entry_and_a_signature_check() {
     assert_eq!(v["verify"]["verdict"], "accepted", "{v}");
     assert!(v["verify"]["rerunVerdict"].is_null());
 }
+
+#[test]
+fn a_relative_qedseal_home_works() {
+    let (remote, older, _newer) = published();
+    let cwd = tempfile::tempdir().unwrap();
+    let url = remote.path().display().to_string();
+    // QEDSEAL_HOME=home, relative to the directory qedseal runs in.
+    let (code, v) = qedseal(
+        Path::new("home"),
+        cwd.path(),
+        &["verify", "--no-rerun", "--repo", &url, &older],
+    );
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["verdict"], "accepted");
+    assert!(cwd.path().join("home/repos").is_dir());
+}

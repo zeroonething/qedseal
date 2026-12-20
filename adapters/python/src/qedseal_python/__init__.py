@@ -2,6 +2,6 @@
 
 from qedseal_python.spec import SPEC_VERSION, Property, Spec, SpecError, define_spec
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = ["SPEC_VERSION", "Property", "Spec", "SpecError", "__version__", "define_spec"]

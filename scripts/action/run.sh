@@ -14,6 +14,13 @@ output() { echo "$1=$2" >>"$GITHUB_OUTPUT"; }
 output artifact-dir "$out_dir"
 
 base=${INPUT_BASE:-${PR_BASE_SHA:-}}
+if [[ -z "$base" ]]; then
+  # A push: check what it changed, when the commit before it is in the clone.
+  before=$(push_base "${GITHUB_EVENT_NAME:-}" "${PUSH_BEFORE:-}")
+  if [[ -n "$before" ]] && git cat-file -e "$before^{commit}" 2>/dev/null; then
+    base=$before
+  fi
+fi
 run_args=(run)
 [[ -n "$base" ]] && run_args+=(--base "$base")
 
