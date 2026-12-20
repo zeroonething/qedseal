@@ -134,6 +134,9 @@ def mypy_step(root: str, cfg: ResolvedConfig, timeout_ms: int) -> StepResult:
     return run_tool_step("T0", "mypy", root, cfg.type_command, timeout_ms, "mypy", cfg.python_path)
 
 
+SPEC_SUFFIX = ".qed.py"
+
+
 def lintable_files(root: str, changed_files: list[str]) -> list[str]:
     return [f for f in changed_files if f.endswith(LINTABLE) and Path(root, f).is_file()]
 
@@ -145,7 +148,12 @@ def lint_step(root: str, cfg: ResolvedConfig, changed_files: list[str], timeout_
     if not files:
         return {"tier": "T0", "step": "lint", "verdict": "skipped", "summary": "no changed files to lint"}
     label = tool_name(cfg.lint_command) or "lint"
-    return run_tool_step("T0", "lint", root, [*cfg.lint_command, *files], timeout_ms, label, cfg.python_path)
+    argv = [*cfg.lint_command]
+    if label == "ruff" and any(f.endswith(SPEC_SUFFIX) for f in files):
+        # `pricing.qed.py` is QEDseal's naming convention, not a module name,
+        # so ruff's N999 (invalid module name) must not fail the spec file.
+        argv.append(f"--extend-per-file-ignores=*{SPEC_SUFFIX}:N999")
+    return run_tool_step("T0", "lint", root, [*argv, *files], timeout_ms, label, cfg.python_path)
 
 
 def run_t0(params: StepParams) -> list[StepResult]:

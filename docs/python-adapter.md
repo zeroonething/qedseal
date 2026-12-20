@@ -55,8 +55,8 @@ A spec sits beside the module it covers. `src/shop/pricing.py` gets
 ```python
 from hypothesis import assume
 from hypothesis import strategies as st
-
 from qedseal_python import define_spec
+
 from shop.pricing import clamp
 
 spec = define_spec(num_runs=200, t4=["clamp"])

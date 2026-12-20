@@ -33,8 +33,8 @@ def noop() -> None:
 SPEC = """\
 from hypothesis import assume
 from hypothesis import strategies as st
-
 from qedseal_python import define_spec
+
 from shop.pricing import Cart, discount, noop
 
 spec = define_spec(t4=["discount"])

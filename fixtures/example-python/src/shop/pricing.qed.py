@@ -6,8 +6,8 @@ the type annotations (unbounded ints), not the strategies below.
 
 from hypothesis import assume
 from hypothesis import strategies as st
-
 from qedseal_python import define_spec
+
 from shop.pricing import apply_discount, clamp
 
 spec = define_spec(num_runs=200, t4=["clamp"])

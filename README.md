@@ -114,8 +114,8 @@ a `*.qed.py` file next to the module, with Hypothesis properties.
 
 ```python
 from hypothesis import strategies as st
-
 from qedseal_python import define_spec
+
 from shop.pricing import apply_discount
 
 spec = define_spec(num_runs=200)

@@ -40,6 +40,18 @@ def test_t0_refuses_type_and_lint_errors(project):
     assert "F401" in lint["summary"]
 
 
+def test_ruff_does_not_flag_the_spec_file_name(project):
+    # N999 (invalid module name) would flag every `*.qed.py`; the adapter turns it off for them.
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "shop"\nversion = "0"\n\n[tool.ruff.lint]\nextend-select = ["N"]\n'
+    )
+    _, lint = run_t0(params(project, ["src/shop/pricing.qed.py"]))
+    assert lint["verdict"] == "accepted", lint["summary"]
+    assert "--extend-per-file-ignores=*.qed.py:N999" in lint["command"]["argv"]
+    _, lint = run_t0(params(project, ["src/shop/pricing.py"]))
+    assert not any(a.startswith("--extend-per-file-ignores") for a in lint["command"]["argv"])
+
+
 def test_t0_lint_skipped_without_a_linter_or_changed_files(project):
     (project / "pyproject.toml").write_text('[project]\nname = "shop"\nversion = "0"\n')
     _, lint = run_t0(params(project, ["src/shop/pricing.py"]))

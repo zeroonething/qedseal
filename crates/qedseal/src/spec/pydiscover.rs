@@ -187,7 +187,7 @@ pub fn placeholder(key: &str) -> String {
 /// A new spec file for `source_file` holding a placeholder for `key`.
 pub fn new_spec_file(source_file: &str, import_name: &str, key: &str) -> String {
     format!(
-        "\"\"\"QEDseal spec for {source_file}: Hypothesis properties per function.\"\"\"\n\nfrom qedseal_python import define_spec\nfrom {} import {import_name}\n\nspec = define_spec()\n{}",
+        "\"\"\"QEDseal spec for {source_file}: Hypothesis properties per function.\"\"\"\n\nfrom qedseal_python import define_spec\n\nfrom {} import {import_name}\n\nspec = define_spec()\n{}",
         module_path(source_file),
         placeholder(key)
     )
