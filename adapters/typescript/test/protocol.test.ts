@@ -5,11 +5,14 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:chil
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const mainJs = path.join(pkgDir, "dist", "main.js");
+// The typescript the adapter itself resolves, so the test follows dependency bumps.
+const typescriptVersion = (createRequire(import.meta.url)("typescript/package.json") as { version: string }).version;
 
 class Client {
   readonly proc: ChildProcessWithoutNullStreams;
@@ -102,7 +105,7 @@ describe("protocol server", () => {
     expect(names).toContain("@qedseal/typescript");
     expect(names).toContain("typescript");
     expect(names).toContain("vitest");
-    expect(tools.find((t) => t.name === "typescript")!.version).toBe("6.0.3");
+    expect(tools.find((t) => t.name === "typescript")!.version).toBe(typescriptVersion);
 
     const unknown = await c.send(3, "frobnicate", {});
     expect(unknown).toMatchObject({ id: 3, error: { kind: "usage" } });
