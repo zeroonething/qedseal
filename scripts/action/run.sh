@@ -96,6 +96,20 @@ if ((${#notes[@]})); then
     for n in "${notes[@]}"; do echo "> $n"; done
   } >>"$out_dir/comment.md"
 fi
+# Fork pull requests: the contributor's receipt and the bundle for the
+# comment workflow; the fork's comment replaces the plain report.
+if [[ -n "${PR_HEAD_REPO:-}" && "$PR_HEAD_REPO" != "${GITHUB_REPOSITORY:-}" ]]; then
+  output fork true
+  echo "::group::contributor receipt"
+  if bundle=$(bash "$GITHUB_ACTION_PATH/scripts/action/contributor.sh" "$base" "$out_dir"); then
+    output bundle-dir "$(dirname "$bundle")"
+    qedseal --json comment --from "$bundle" --pr "$PR_NUMBER" --head-sha "$(jq -r .headSha "$bundle")" --out "$out_dir/comment.md" >/dev/null ||
+      echo "::warning title=QEDseal::could not render the fork comment; the plain report is in the job summary"
+  else
+    echo "::warning title=QEDseal::could not write the pull request bundle; the comment workflow will have nothing to post"
+  fi
+  echo "::endgroup::"
+fi
 cat "$out_dir/comment.md" >>"$GITHUB_STEP_SUMMARY"
 
 verdict=$(jq -r .verdict "$out_dir/report.json")

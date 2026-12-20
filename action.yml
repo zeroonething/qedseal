@@ -76,11 +76,14 @@ runs:
         INPUT_PUBLISH: ${{ inputs.publish }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
         REPO_PRIVATE: ${{ github.event.repository.private }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action/run.sh"
 
     - name: Comment on the pull request
-      if: always() && inputs.comment == 'true' && github.event.pull_request.number != '' && steps.run.outputs.comment-file != ''
+      if: always() && inputs.comment == 'true' && github.event.pull_request.number != '' && steps.run.outputs.comment-file != '' && steps.run.outputs.fork != 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
@@ -96,6 +99,15 @@ runs:
         path: ${{ steps.run.outputs.artifact-dir }}
         if-no-files-found: ignore
         retention-days: 30
+
+    - name: Upload the fork pull request bundle
+      if: always() && steps.run.outputs.bundle-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: qedseal-pr-bundle
+        path: ${{ steps.run.outputs.bundle-dir }}
+        if-no-files-found: ignore
+        retention-days: 7
 
     - name: Verdict
       if: always() && steps.run.outputs.fail == 'true'
