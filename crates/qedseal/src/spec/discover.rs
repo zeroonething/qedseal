@@ -5,7 +5,7 @@
 //! A spec `src/pricing.qed.ts` covers functions in `src/pricing.ts`.
 
 use crate::core::errors::{ErrorKind, QedError, QedResult};
-use crate::core::tsparse::{self, sha256_hex};
+use crate::core::syntax::{self, sha256_hex};
 use std::collections::BTreeMap;
 use std::path::Path;
 use tree_sitter::Node;
@@ -46,19 +46,19 @@ pub fn source_path_for(spec_file: &str) -> String {
 
 /// Strip quotes from a property key node.
 fn key_name(node: Node<'_>, source: &str) -> String {
-    let t = tsparse::text(node, source);
+    let t = syntax::text(node, source);
     t.trim_matches(|c| c == '"' || c == '\'' || c == '`')
         .to_string()
 }
 
 fn find_define_spec<'t>(root: Node<'t>, source: &str) -> Option<Node<'t>> {
     let mut found = None;
-    tsparse::walk(root, |n| {
+    syntax::walk(root, |n| {
         if found.is_none()
             && n.kind() == "call_expression"
             && let Some(f) = n.child_by_field_name("function")
         {
-            let name = tsparse::text(f, source);
+            let name = syntax::text(f, source);
             if name == "defineSpec" || name.ends_with(".defineSpec") {
                 found = Some(n);
             }
@@ -76,7 +76,7 @@ fn object_pairs<'t>(obj: Node<'t>) -> Vec<Node<'t>> {
 
 /// Parse spec source text.
 pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
-    let tree = tsparse::parse(source, file)?;
+    let tree = syntax::parse(source, file)?;
     let call = find_define_spec(tree.root_node(), source).ok_or_else(|| {
         QedError::new(ErrorKind::SpecInvalid, "no defineSpec(...) call found").at(file, None)
     })?;
@@ -93,7 +93,7 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
                 ErrorKind::SpecInvalid,
                 "defineSpec's first argument must be an object literal",
             )
-            .at(file, Some(tsparse::start_line(call)))
+            .at(file, Some(syntax::start_line(call)))
         })?;
     let mut functions = BTreeMap::new();
     for pair in object_pairs(*first) {
@@ -111,7 +111,7 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
                     key_name(k, source)
                 ),
             )
-            .at(file, Some(tsparse::start_line(v))));
+            .at(file, Some(syntax::start_line(v))));
         }
         let props = object_pairs(v)
             .into_iter()
@@ -122,8 +122,8 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
                 );
                 Some(SpecProperty {
                     name: key_name(pk, source),
-                    text: tsparse::text(pv, source).to_string(),
-                    line: tsparse::start_line(p),
+                    text: syntax::text(pv, source).to_string(),
+                    line: syntax::start_line(p),
                 })
             })
             .collect();
@@ -137,12 +137,7 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
                 let k = p.child_by_field_name("key")?;
                 let v = p.child_by_field_name("value")?;
                 (key_name(k, source) == "numRuns")
-                    .then(|| {
-                        tsparse::text(v, source)
-                            .replace('_', "")
-                            .parse::<u32>()
-                            .ok()
-                    })
+                    .then(|| syntax::text(v, source).replace('_', "").parse::<u32>().ok())
                     .flatten()
             })
         });
@@ -157,7 +152,7 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
 /// Byte offset just after the `{` that opens defineSpec's first argument, so
 /// a draft entry can be inserted whatever the formatting around it.
 pub fn functions_object_open(file: &str, source: &str) -> QedResult<usize> {
-    let tree = tsparse::parse(source, file)?;
+    let tree = syntax::parse(source, file)?;
     let call = find_define_spec(tree.root_node(), source).ok_or_else(|| {
         QedError::new(ErrorKind::SpecInvalid, "no defineSpec(...) call found").at(file, None)
     })?;
@@ -174,7 +169,7 @@ pub fn functions_object_open(file: &str, source: &str) -> QedResult<usize> {
                 ErrorKind::SpecInvalid,
                 "defineSpec's first argument must be an object literal",
             )
-            .at(file, Some(tsparse::start_line(call)))
+            .at(file, Some(syntax::start_line(call)))
         })?;
     Ok(first.start_byte() + 1)
 }

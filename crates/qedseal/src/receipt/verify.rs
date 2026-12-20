@@ -7,7 +7,7 @@ use super::sign::read_receipt;
 use crate::core::config::{CONFIG_FILE, KeyRole, QedConfig};
 use crate::core::errors::{ErrorKind, QedError, QedResult};
 use crate::core::exec::{run_process, tool_verdict};
-use crate::core::tsparse::sha256_hex;
+use crate::core::syntax::sha256_hex;
 use crate::core::types::{
     DSSE_PAYLOAD_TYPE, IN_TOTO_STATEMENT_TYPE, InTotoStatement, RECEIPT_PREDICATE_TYPE, RunResult,
     SignerKind, Verdict,

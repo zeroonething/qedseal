@@ -1,7 +1,7 @@
 //! The weakening rules. See [`compare_file`] for the full list.
 
 use crate::core::errors::{ErrorKind, QedError, QedResult};
-use crate::core::tsparse::{self, start_line, text, walk};
+use crate::core::syntax::{self, start_line, text, walk};
 use crate::core::types::{WeakeningFinding, WeakeningKind};
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,11 +12,11 @@ use tree_sitter::Node;
 ///
 /// Files that are not TypeScript/JavaScript are ignored. Rules:
 ///
-/// * Test files ([`tsparse::is_test_file`]): file deleted, test removed
+/// * Test files ([`syntax::is_test_file`]): file deleted, test removed
 ///   (identified by `describe` path + title), test newly skipped (`.skip`,
 ///   `x*`, `.todo`, `.skipIf`/`.runIf`, a skipped `describe`), a new `.only`,
 ///   fewer assertions in a test, a loosened matcher (see [`strength`]).
-/// * Spec files ([`tsparse::is_spec_file`]): file deleted, property removed,
+/// * Spec files ([`syntax::is_spec_file`]): file deleted, property removed,
 ///   property value changed (whitespace-insensitive).
 /// * Every file: `numRuns` lowered or removed, more `as any` /
 ///   `as unknown as` casts, more `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`
@@ -29,11 +29,11 @@ pub fn compare_file(
     head: Option<&str>,
 ) -> QedResult<Vec<WeakeningFinding>> {
     let mut out = Vec::new();
-    if !tsparse::is_ts_like(path) {
+    if !syntax::is_ts_like(path) {
         return Ok(out);
     }
-    let spec = tsparse::is_spec_file(path);
-    let test = !spec && tsparse::is_test_file(path);
+    let spec = syntax::is_spec_file(path);
+    let test = !spec && syntax::is_test_file(path);
     match (base, head) {
         (None, None) => {}
         (Some(_), None) => {
@@ -102,7 +102,7 @@ pub fn detect(
     verify_ref(root, head)?;
     let mut out = Vec::new();
     for file in changed_files {
-        if !tsparse::is_ts_like(file) {
+        if !syntax::is_ts_like(file) {
             continue;
         }
         let b = git_show(root, base, file)?;
@@ -295,7 +295,7 @@ struct Occurrence {
 
 impl Facts {
     fn extract(source: &str, path: &str) -> QedResult<Facts> {
-        let tree = tsparse::parse(source, path)?;
+        let tree = syntax::parse(source, path)?;
         let root = tree.root_node();
         let lines: Vec<&str> = source.lines().collect();
         let occ = |node: Node<'_>, snippet: String| {
@@ -310,10 +310,10 @@ impl Facts {
             }
         };
         let mut facts = Facts::default();
-        if tsparse::is_test_file(path) && !tsparse::is_spec_file(path) {
+        if syntax::is_test_file(path) && !syntax::is_spec_file(path) {
             extract_tests(root, source, &mut facts, &occ);
         }
-        if tsparse::is_spec_file(path) {
+        if syntax::is_spec_file(path) {
             facts.properties = extract_properties(root, source);
         }
         let mut run_seen: HashMap<String, usize> = HashMap::new();
