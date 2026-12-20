@@ -79,14 +79,16 @@ jobs:
           rustup target add x86_64-unknown-linux-musl
           python -m pip install --disable-pip-version-check 'maturin==1.16.0' 'wheel==0.48.0'
           (cd crates/qedseal && python -m maturin build --release --locked --target x86_64-unknown-linux-musl -o ../../wheels)
+          # maturin picks the tag itself (manylinux_2_5 for this static
+          # binary); retag it so pip on both glibc and musl Linux installs it.
           shopt -s nullglob
-          musl=(wheels/*-musllinux_1_2_x86_64.whl)
-          if (( ${#musl[@]} != 1 )); then
-            echo "::error::expected one musllinux_1_2_x86_64 wheel, found: $(ls wheels)"
+          built=(wheels/*.whl)
+          if (( ${#built[@]} != 1 )); then
+            echo "::error::expected one wheel, found: $(ls wheels)"
             exit 1
           fi
           python -m wheel tags --remove \
-            --platform-tag manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_2_x86_64 "${musl[0]}"
+            --platform-tag manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_2_x86_64 "${built[0]}"
           ls -l wheels
       - name: pip installs it on glibc and it runs
         run: |

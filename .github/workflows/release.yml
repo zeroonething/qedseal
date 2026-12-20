@@ -249,18 +249,19 @@ jobs:
           (cd crates/qedseal && python -m maturin build --release --locked --target "$TARGET" -o ../../wheels)
           mkdir -p out
           cp "target/$TARGET/release/$EXE" "out/$EXE"
-          # The musl binary is static, so the wheel also carries the manylinux
-          # tag and pip on glibc Linux installs it too.
+          # The musl binary is static. maturin picks its tag itself (a
+          # manylinux one), so retag it to carry both manylinux and musllinux
+          # and pip on glibc and musl Linux installs it.
           if [[ "$TARGET" == *-linux-musl ]]; then
             arch=${TARGET%%-*}
             shopt -s nullglob
-            musl=(wheels/*-musllinux_1_2_"$arch".whl)
-            if (( ${#musl[@]} != 1 )); then
-              echo "::error::expected one musllinux_1_2_$arch wheel, found: $(ls wheels)"
+            built=(wheels/*.whl)
+            if (( ${#built[@]} != 1 )); then
+              echo "::error::expected one wheel, found: $(ls wheels)"
               exit 1
             fi
             python -m wheel tags --remove \
-              --platform-tag "manylinux_2_17_$arch.manylinux2014_$arch.musllinux_1_2_$arch" "${musl[0]}"
+              --platform-tag "manylinux_2_17_$arch.manylinux2014_$arch.musllinux_1_2_$arch" "${built[0]}"
           fi
           ls -l wheels
           # The wheel must carry exactly the binary shipped to npm and the release.
