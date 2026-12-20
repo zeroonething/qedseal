@@ -79,11 +79,7 @@ fn t4_steps(
         command: None,
         duration_ms: None,
     };
-    let t2_passed = steps
-        .iter()
-        .filter(|x| x.tier <= Tier::T2)
-        .all(|x| x.verdict == Verdict::Accepted);
-    if !t2_passed {
+    if highest_tier(steps) != Some(Tier::T2) {
         steps.push(skipped(
             "T4 did not run: a lower tier did not pass".to_string(),
         ));

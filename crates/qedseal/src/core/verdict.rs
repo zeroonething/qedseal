@@ -58,9 +58,11 @@ fn optional(tier: Tier) -> bool {
     tier >= Tier::T3
 }
 
-/// The highest tier reached: every step at that tier and below was accepted.
-/// A tier with only skipped steps stops the climb, and so does a T0-T2 tier
-/// with no steps; an optional tier (T3 and up) with no steps is passed over.
+/// The highest tier reached: at that tier and every one below, at least one
+/// step was accepted and every other step was accepted or skipped (a skipped
+/// step does not apply, such as lint with no linter configured). A tier with
+/// only skipped steps stops the climb, and so does a T0-T2 tier with no steps;
+/// an optional tier (T3 and up) with no steps is passed over.
 pub fn highest_tier(steps: &[StepResult]) -> Option<Tier> {
     let mut reached = None;
     for tier in Tier::ALL {
@@ -71,7 +73,15 @@ pub fn highest_tier(steps: &[StepResult]) -> Option<Tier> {
             }
             break;
         }
-        if !at.all(|s| s.verdict == Verdict::Accepted) {
+        let mut accepted = false;
+        for s in at {
+            match s.verdict {
+                Verdict::Accepted => accepted = true,
+                Verdict::Skipped => {}
+                Verdict::Refused | Verdict::CouldNotTell => return reached,
+            }
+        }
+        if !accepted {
             break;
         }
         reached = Some(tier);

@@ -47,6 +47,20 @@ fn t4_counts_over_a_t3_no_adapter_offers() {
 }
 
 #[test]
+fn a_skipped_step_beside_an_accepted_one_does_not_block() {
+    // No linter configured: lint is skipped, the type check passed.
+    let s = [
+        step(T0, Accepted),
+        step(T0, Skipped),
+        step(T1, Accepted),
+        step(T2, Accepted),
+    ];
+    assert_eq!(highest_tier(&s), Some(T2));
+    let s = [step(T0, Accepted), step(T0, Refused), step(T1, Accepted)];
+    assert_eq!(highest_tier(&s), None);
+}
+
+#[test]
 fn low_tiers_still_stop_the_climb() {
     // T1 with only skipped steps still stops the climb, as in 0.2.0.
     let s = [step(T0, Accepted), step(T1, Skipped), step(T2, Accepted)];
