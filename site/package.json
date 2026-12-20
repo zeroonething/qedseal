@@ -1,0 +1,19 @@
+{
+  "name": "@qedseal/site",
+  "private": true,
+  "version": "0.4.0",
+  "description": "The hosted QEDseal receipt viewer: re-checks published receipts in the browser with WebCrypto.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types --no-warnings=ExperimentalWarning test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
