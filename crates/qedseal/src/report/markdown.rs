@@ -348,7 +348,7 @@ pub fn to_markdown(r: &RunResult, receipt: Option<&ReceiptInfo>) -> String {
         ),
     }
     md.push_str(
-        "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold. \
+        "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold, T4 a bounded symbolic check covered every path (T3 has no adapter yet, so it shows as not run). \
 Spec labels: S0 no spec, S1 spec not approved by a human, S2 spec reviewed by a human (unsigned), S3 spec approved and signed by a human. \
 `--` means not even T0 was reached.</sub>\n",
     );
