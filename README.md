@@ -105,7 +105,7 @@ export default defineSpec({
 You need Python 3.11 or newer and git. No Node needed.
 
 ```sh
-pip install qedseal "qedseal-python[all]"    # into the project's environment
+pip install qedseal-cli "qedseal-python[all]"    # into the project's environment
 qedseal init --agents-md
 ```
 
@@ -230,7 +230,7 @@ The end-to-end tests run on Linux and macOS, and Windows is only built so far.
 ## Install other ways
 
 - npm. `npm install --save-dev qedseal` picks the right binary for your platform.
-- pip. `pip install qedseal` installs the same binary as a platform wheel.
+- pip. `pip install qedseal-cli` installs the same `qedseal` binary as a platform wheel.
 - Cargo. `cargo install qedseal` builds the core. You still need the
   TypeScript adapter from npm (`@qedseal/typescript`) in the project.
 - Binaries for macOS, Linux and Windows are attached to each GitHub release.

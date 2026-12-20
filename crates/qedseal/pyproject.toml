@@ -1,4 +1,4 @@
-# PyPI packaging of the qedseal CLI: `pip install qedseal` puts the native
+# PyPI packaging of the qedseal CLI: `pip install qedseal-cli` puts the native
 # binary on PATH, with no Node or Rust needed. maturin builds one wheel per
 # platform (bin bindings: the wheel carries the executable, no Python module);
 # the version comes from Cargo.toml. Built and published by
@@ -8,9 +8,11 @@ requires = ["maturin>=1.9,<2"]
 build-backend = "maturin"
 
 [project]
-name = "qedseal"
+# PyPI refuses the name qedseal as too similar to the existing qed-seal, so the
+# distribution is qedseal-cli. The command it installs is still `qedseal`.
+name = "qedseal-cli"
 dynamic = ["version"]
-description = "Honest, signed, re-checkable receipts for AI-written code changes. The qedseal CLI; add qedseal-python for Python projects."
+description = "Honest, signed, re-checkable receipts for AI-written code changes. Installs the qedseal command; add qedseal-python for Python projects."
 readme = "../../README.md"
 license = "Apache-2.0"
 requires-python = ">=3.8"
