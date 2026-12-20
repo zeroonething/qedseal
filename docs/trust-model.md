@@ -103,6 +103,34 @@ those are the most useful bug reports the project gets.
    timeout), and compares every verdict, tier, label, mutation score and
    weakening. Any difference refuses the receipt.
 
+## Contributor receipts
+
+A receipt sent with a pull request from a fork is signed by its author, whom
+your repository does not trust. `qedseal verify --contributor` still checks
+everything it can: the signature against the key or certificate the receipt
+carries (a local key must match its own keyid; a Sigstore certificate must chain
+to the Sigstore root and be in Rekor), every file digest, and a clean re-run of
+every claim. It reports the signer as untrusted instead of refusing the receipt.
+So a contributor receipt tells you who claims what, and the re-run tells you
+whether the claims hold; the signature adds nothing your repository vouches for.
+Only receipts signed by a key or workflow your `qedseal.config.json` trusts are
+trusted receipts.
+
+A fork pull request's CI run uses the workflow file from the fork, so its
+results are as trustworthy as that file. The comment workflow that posts them
+runs in your repository but executes nothing from the pull request: it reads the
+run's bundle as data, escapes it, and takes the pull request number and head
+commit from GitHub rather than from the bundle.
+
+## The browser check is not a re-run
+
+The [hosted viewer](hosted-viewer.md) checks a published receipt's signature,
+certificate chain, Rekor inclusion proof, signer and file digests in the browser.
+That shows the receipt is intact and from a signer the repository trusts. It
+does not run anything, so it cannot show the claims still hold; the viewer says
+so and gives the `qedseal verify --repo` command that does. The browser does not
+check the Sigstore signed certificate timestamp; the CLI does.
+
 ## What you still trust
 
 - The tools themselves: TypeScript, ESLint, your test runner, fast-check and
@@ -119,6 +147,10 @@ those are the most useful bug reports the project gets.
 - For Sigstore receipts, who can change the trusted workflow file: anyone who
   can push to it can make it sign. Protect `.github/workflows/` with branch
   protection or CODEOWNERS.
+- For published receipts, GitHub: the hosted viewer and `qedseal verify --repo`
+  read the receipt, the config and the files from GitHub. The checks above catch
+  a changed receipt or file, not a repository whose trusted keys were replaced
+  in its own history.
 - QEDseal itself. It is young and not audited. Please report anything that
   makes a claim look stronger than it is (see SECURITY.md).
 

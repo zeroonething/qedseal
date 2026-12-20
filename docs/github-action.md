@@ -96,11 +96,14 @@ version is already there. The rest works the same as for TypeScript.
 | `signing` | `auto` | `auto`, `sigstore` or `local`. See below. |
 | `receipt-key` | | PKCS#8 PEM of a receipt key for local signing. Pass it from a secret. |
 | `comment` | `true` | Post or update the pull request comment. |
+| `publish` | `false` | Publish the signed receipt to the repository's `qedseal-receipts` branch on pushes to the default branch. Needs `contents: write`. See [Publishing receipts](#publishing-receipts). |
 | `version` | the action's version | The qedseal version to install. When it is not on npm yet, the action builds it from its own source with cargo. |
 | `github-token` | `github.token` | The token used for the comment. |
 
 Outputs: `verdict` (accepted, refused or could-not-tell), `receipt` (the
-receipt's path in the repository, empty when not signed), and `badge-url`.
+receipt's path in the repository, empty when not signed), `badge-url`, and
+`published-url` (the hosted viewer link of a published receipt, empty when not
+published).
 
 ## Signing
 
@@ -119,7 +122,84 @@ With `signing: auto`:
   that nobody trusts, and the comment says so. Set `signing: sigstore` to use
   Sigstore in a private repository anyway.
 - **Fork pull requests:** GitHub gives them no OIDC token and a read-only token,
-  so the run is reported in the job summary, unsigned, and no comment is posted.
+  so the run is unsigned and reported in the job summary, and the comment comes
+  from a separate workflow. See [Pull requests from forks](#pull-requests-from-forks).
+
+## Publishing receipts
+
+With `publish: true`, every signed receipt from a push to the default branch is
+added to the repository's own `qedseal-receipts` branch with an index
+([docs/receipt-registry.md](receipt-registry.md)). Anyone can then open it on the
+[hosted viewer](hosted-viewer.md) at
+`https://zeroonething.github.io/qedseal/#/<owner>/<repo>` and re-check it with
+`qedseal verify --repo <owner>/<repo> <commit>`. Receipts from pull requests are
+never published.
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  qedseal:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the qedseal-receipts branch (default-branch pushes only)
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: npm ci
+      - uses: zeroonething/qedseal@v0
+        with:
+          publish: true
+```
+
+The push uses the credentials `actions/checkout` keeps; with
+`persist-credentials: false` there is nothing to push with. Branch protection
+that blocks pushes to `qedseal-receipts` stops publishing; the job summary says
+so. When two jobs publish at once, the later one fetches the branch, publishes
+again and retries.
+
+## Pull requests from forks
+
+A pull request from a fork runs with a read-only token and no OIDC token, and
+its workflow comes from the fork. QEDseal never gives such a run a way to sign
+for your repository. Instead:
+
+1. **The contributor can send a receipt.** In their fork they run
+   `qedseal run` and `qedseal receipt` (signed with their own local key, or with
+   `--sign sigstore` and a browser login as themselves), commit
+   `.qedseal/receipts/<commit>.json`, and push.
+2. **The pull request's run checks it, unprivileged.** The action finds the
+   receipt the pull request added and checks it with
+   `qedseal verify --contributor`: the signature against the key or certificate in
+   the receipt, every file digest, and a clean re-run of every claim. The signer
+   is shown as the contributor, not as someone your repository trusts. If code
+   changed after the receipt's commit, the receipt is reported as stale and not
+   re-checked. The action also runs the ladder on the pull request as usual, and
+   that run decides the check (`fail-on`).
+3. **A separate workflow posts the comment.** The run uploads an artifact
+   `qedseal-pr-bundle`. Add [docs/qedseal-comment.yml](qedseal-comment.yml) as
+   `.github/workflows/qedseal-comment.yml` (set `workflows:` to your QEDseal
+   workflow's name). It runs after the pull request's run, in your repository,
+   with `pull-requests: write` and `actions: read` only. It checks out no code
+   and runs nothing from the pull request: it takes the pull request number and
+   head commit from GitHub's record of the run, refuses a bundle that names
+   another, renders the comment from the bundle's data with every string
+   escaped, and posts or updates the one QEDseal comment.
+
+After merge, the push to your default branch runs QEDseal with your
+repository's identity and, with `publish: true`, publishes the receipt.
+
+What this does not protect against: the fork's run uses the fork's workflow
+file, so a malicious fork can make its own run pass or write a misleading
+bundle. The comment says the results come from an unsigned run. Keep GitHub's
+"require approval for workflows from outside collaborators" on, and read the
+change before approving its run.
 
 ## Re-checking a receipt
 

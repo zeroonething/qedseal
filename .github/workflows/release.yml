@@ -60,7 +60,7 @@ jobs:
             echo "::error::Cargo.toml version '$version' is not SemVer"
             exit 1
           fi
-          for f in npm/qedseal/package.json adapters/typescript/package.json; do
+          for f in npm/qedseal/package.json adapters/typescript/package.json site/package.json; do
             v=$(jq -r .version "$f")
             if [[ "$v" != "$version" ]]; then
               echo "::error::$f version '$v' is not the Cargo.toml version '$version'"
