@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qedseal-python"
+version = "0.3.0"
+description = "QEDseal adapter for Python: runs mypy, ruff or flake8, the project's tests, Hypothesis properties and mutmut, and reports results over the QEDseal adapter protocol."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["hypothesis>=6.100"]
+keywords = ["qedseal", "verification", "hypothesis", "mutation-testing", "property-based-testing"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Testing",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+all = ["mypy", "pytest", "mutmut>=3", "crosshair-tool"]
+
+[project.scripts]
+qedseal-adapter-python = "qedseal_python.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/zeroonething/qedseal"
+Repository = "https://github.com/zeroonething/qedseal"
+Issues = "https://github.com/zeroonething/qedseal/issues"
+Documentation = "https://github.com/zeroonething/qedseal/blob/main/docs/adapter-protocol.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qedseal_python"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/qedseal_python", "tests", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "ANN"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]

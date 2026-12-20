@@ -3,8 +3,9 @@
 The QEDseal core (the `qedseal` binary) knows nothing about any one language. It
 reaches a language through an **adapter**: a separate process that runs that
 language's tools and reports results in a fixed shape. The TypeScript adapter
-(`@qedseal/typescript`) is the first one. A Python, C#, Go or Rust adapter
-implements the same protocol in its own language.
+(`@qedseal/typescript`) was the first one and the Python adapter
+(`qedseal-python`, [python-adapter.md](python-adapter.md)) the second. A C#,
+Go or Rust adapter implements the same protocol in its own language.
 
 The adapter is configured in `qedseal.config.json`:
 
@@ -86,7 +87,8 @@ Can this adapter handle the repository?
 - result: `{ supported: boolean, reasons: string[], suggested: object }`
 
 `suggested` is merged into `adapterConfig` by `qedseal init`. For TypeScript it
-may hold `tsconfig`, `testCommand` and `lintCommand`.
+may hold `tsconfig`, `testCommand` and `lintCommand`. For Python it may hold
+`pythonPath`, `typeCommand`, `lintCommand` and `testCommand`.
 
 ### `toolVersions`
 
@@ -113,6 +115,22 @@ function's claim.
 
 The core calls `t2` only for functions whose spec label is S2 or S3. Without an
 approved spec, the core records a `skipped` T2 step itself.
+
+### `t4` (optional)
+
+- params: the same as `t2`. `spec.t4` is `true`.
+- result: `StepResult[]` with `tier` `"T4"`. The Python adapter returns one
+  `crosshair` step.
+
+The core calls `t4` only for a function whose approved spec opts in, and only
+after the function reached T2. The step is accepted only when the check covered
+every case. A counterexample is refused (put it in `details.counterexample`),
+and running out of time or meeting something the checker cannot model is
+could-not-tell.
+
+An adapter without a T4 check answers `t4` like any method it does not know,
+with a `usage` error whose message starts with `unknown method`. The core then
+records a skipped T4 step.
 
 ### `shutdown`
 

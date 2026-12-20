@@ -38,6 +38,7 @@ tiny_http = "0.12"
 regex = "1"
 sigstore-sign = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
 sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
+tree-sitter-python = "0.25.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

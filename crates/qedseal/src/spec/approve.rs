@@ -154,7 +154,7 @@ pub fn current_hash(root: &Path, spec_file: &str) -> QedResult<String> {
         QedError::new(ErrorKind::SpecNotFound, format!("no spec file {spec_file}"))
             .next("qedseal spec draft --function <name>")
     })?;
-    Ok(crate::core::tsparse::sha256_hex(text))
+    Ok(crate::core::syntax::sha256_hex(text))
 }
 
 /// Interactive approval: checks the terminal, prompts for the passphrase,

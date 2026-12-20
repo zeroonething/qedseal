@@ -2,8 +2,8 @@
 
 use super::git::{self, ChangeStatus};
 use crate::core::errors::QedResult;
-use crate::core::tsparse::{
-    self, end_line, is_spec_file, is_test_file, is_ts_like, sha256_hex, start_line,
+use crate::core::syntax::{
+    self, Lang, end_line, is_spec_file, is_test_file, sha256_hex, start_line,
 };
 use crate::core::types::FunctionRef;
 use serde::Serialize;
@@ -36,7 +36,7 @@ pub struct Scope {
 
 fn name_of(node: Node<'_>, source: &str) -> Option<String> {
     node.child_by_field_name("name")
-        .map(|n| tsparse::text(n, source).to_string())
+        .map(|n| syntax::text(n, source).to_string())
 }
 
 fn is_function_value(node: Node<'_>) -> bool {
@@ -46,14 +46,18 @@ fn is_function_value(node: Node<'_>) -> bool {
     )
 }
 
-/// Functions declared in a TypeScript/JavaScript source: function declarations,
-/// `const f = () => ...` / `const f = function ...`, and class methods
-/// (named `Class.method`). Nested functions are reported under their outer
-/// function, not separately.
+/// Functions declared in a source file. TypeScript/JavaScript: function
+/// declarations, `const f = () => ...` / `const f = function ...`, and class
+/// methods. Python: `def` and `async def`, decorated ones spanning their
+/// decorators, and methods. Methods are named `Class.method`; nested functions
+/// are reported under their outer function, not separately.
 pub fn functions_in(source: &str, path: &str) -> QedResult<Vec<FoundFunction>> {
-    let tree = tsparse::parse(source, path)?;
+    let tree = syntax::parse(source, path)?;
     let mut found = Vec::new();
-    collect(tree.root_node(), source, None, &mut found);
+    match Lang::of(path) {
+        Some(Lang::Python) => collect_python(tree.root_node(), source, None, &mut found),
+        _ => collect(tree.root_node(), source, None, &mut found),
+    }
     found.sort_by_key(|f| f.start_line);
     Ok(found)
 }
@@ -63,7 +67,7 @@ fn push(found: &mut Vec<FoundFunction>, name: String, node: Node<'_>, source: &s
         name,
         start_line: start_line(node),
         end_line: end_line(node),
-        text: tsparse::text(node, source).to_string(),
+        text: syntax::text(node, source).to_string(),
     });
 }
 
@@ -119,6 +123,55 @@ fn collect(node: Node<'_>, source: &str, class: Option<&str>, found: &mut Vec<Fo
     }
 }
 
+fn collect_python(
+    node: Node<'_>,
+    source: &str,
+    class: Option<&str>,
+    found: &mut Vec<FoundFunction>,
+) {
+    // A decorated definition spans its decorators; the name comes from the
+    // definition inside it.
+    let (outer, def) = if node.kind() == "decorated_definition" {
+        match node.child_by_field_name("definition") {
+            Some(d) => (node, d),
+            None => return,
+        }
+    } else {
+        (node, node)
+    };
+    match def.kind() {
+        "function_definition" => {
+            if let Some(name) = name_of(def, source) {
+                let name = match class {
+                    Some(c) => format!("{c}.{name}"),
+                    None => name,
+                };
+                push(found, name, outer, source);
+            }
+        }
+        "class_definition" => {
+            let own = name_of(def, source).unwrap_or_else(|| "<anonymous class>".into());
+            // Nested classes keep their full path: `Outer.Inner.method`.
+            let cname = match class {
+                Some(c) => format!("{c}.{own}"),
+                None => own,
+            };
+            if let Some(body) = def.child_by_field_name("body") {
+                let mut cursor = body.walk();
+                for member in body.named_children(&mut cursor) {
+                    collect_python(member, source, Some(&cname), found);
+                }
+            }
+        }
+        _ => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_python(child, source, class, found);
+            }
+        }
+    }
+}
+
 fn overlaps(f: &FoundFunction, ranges: &[(u32, u32)]) -> bool {
     ranges
         .iter()
@@ -127,7 +180,7 @@ fn overlaps(f: &FoundFunction, ranges: &[(u32, u32)]) -> bool {
 
 /// Is this a source file whose functions are in scope?
 pub fn is_source_file(path: &str) -> bool {
-    is_ts_like(path) && !is_test_file(path) && !is_spec_file(path)
+    Lang::of(path).is_some() && !is_test_file(path) && !is_spec_file(path)
 }
 
 /// Changed files and changed functions between `base` and `head` (refs or SHAs).

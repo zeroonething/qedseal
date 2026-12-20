@@ -74,8 +74,16 @@ impl AdapterClient {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        let install = match config.adapter.id.as_str() {
+            "python" => {
+                "pip install 'qedseal-python[all]' into the project's environment (uv add --dev 'qedseal-python[all]' with uv)"
+            }
+            _ => "npm install --save-dev @qedseal/typescript",
+        };
         let mut child = cmd.spawn().map_err(|e| {
-            failed(format!("could not start adapter `{}`: {e}", argv.join(" "))).next("npm install --save-dev @qedseal/typescript (or fix adapter.command in qedseal.config.json)")
+            failed(format!("could not start adapter `{}`: {e}", argv.join(" "))).next(format!(
+                "{install} (or fix adapter.command in qedseal.config.json)"
+            ))
         })?;
         let stdout = child
             .stdout
@@ -230,6 +238,29 @@ impl AdapterClient {
         });
         // properties and mutation each get the step timeout.
         self.request("t2", p, Self::step_timeout(settings) * 2)
+    }
+
+    /// The T4 check for one function. `Ok(None)` when the adapter has no T4
+    /// check: per the protocol it answers a `usage` error whose message starts
+    /// with "unknown method".
+    pub fn t4(
+        &mut self,
+        settings: &RunSettings,
+        function: &FunctionRef,
+        spec: &SpecRef,
+    ) -> QedResult<Option<Vec<StepResult>>> {
+        let p = json!({
+            "root": self.root.display().to_string(),
+            "adapterConfig": self.adapter_config,
+            "settings": settings,
+            "function": function,
+            "spec": spec,
+        });
+        match self.request("t4", p, Self::step_timeout(settings)) {
+            Ok(steps) => Ok(Some(steps)),
+            Err(e) if e.message.contains("failed (usage): unknown method") => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Ask the adapter to exit, then make sure it has.

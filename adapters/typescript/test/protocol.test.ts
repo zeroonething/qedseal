@@ -1,7 +1,7 @@
 // Spawns the built adapter (dist/main.js) and talks the protocol to it over
 // stdin/stdout, the way the Rust core does.
 
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -62,8 +62,6 @@ class Client {
 let projectDir: string;
 
 beforeAll(() => {
-  const built = spawnSync("npm", ["run", "build"], { cwd: pkgDir, encoding: "utf8" });
-  if (built.status !== 0) throw new Error(`build failed:\n${built.stdout}\n${built.stderr}`);
   projectDir = mkdtempSync(path.join(tmpdir(), "qedseal-proto-"));
   writeFileSync(path.join(projectDir, "tsconfig.json"), "{}\n");
   writeFileSync(

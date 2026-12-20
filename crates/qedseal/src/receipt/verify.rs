@@ -7,7 +7,7 @@ use super::sign::read_receipt;
 use crate::core::config::{CONFIG_FILE, KeyRole, QedConfig};
 use crate::core::errors::{ErrorKind, QedError, QedResult};
 use crate::core::exec::{run_process, tool_verdict};
-use crate::core::tsparse::sha256_hex;
+use crate::core::syntax::sha256_hex;
 use crate::core::types::{
     DSSE_PAYLOAD_TYPE, IN_TOTO_STATEMENT_TYPE, InTotoStatement, RECEIPT_PREDICATE_TYPE, RunResult,
     SignerKind, Verdict,
@@ -25,7 +25,7 @@ pub struct VerifyOptions {
     pub rerun: bool,
     /// Extra trusted receipt keys (PEM file paths), besides the repo's config at the receipt's commit.
     pub trust_keys: Vec<PathBuf>,
-    /// Link `<dir>/node_modules` into the checkout instead of running the install command.
+    /// Link `<dir>/node_modules` and/or `<dir>/.venv` into the checkout instead of running the install command.
     pub deps_from: Option<PathBuf>,
     /// Extra trusted Sigstore identities (workflow URIs), besides the repo's config.
     pub trust_identities: Vec<String>,
@@ -324,22 +324,33 @@ fn prepare_deps(
     timeout: Duration,
 ) -> QedResult<Option<String>> {
     if let Some(dir) = &opts.deps_from {
-        let src = dir.join("node_modules");
-        let src = std::fs::canonicalize(&src).map_err(|e| {
-            QedError::new(
+        // Installed dependencies: node_modules (TypeScript), .venv (Python).
+        let found: Vec<&str> = ["node_modules", ".venv"]
+            .into_iter()
+            .filter(|d| dir.join(d).exists())
+            .collect();
+        if found.is_empty() {
+            return Err(QedError::new(
                 ErrorKind::Usage,
-                format!("--deps-from: {}: {e}", src.display()),
-            )
-        })?;
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&src, checkout.join("node_modules"))?;
+                format!(
+                    "--deps-from: {} holds neither node_modules nor .venv",
+                    dir.display()
+                ),
+            ));
+        }
         #[cfg(not(unix))]
         return Err(QedError::new(
             ErrorKind::Usage,
             "--deps-from needs a unix system",
         ));
         #[cfg(unix)]
-        return Ok(None);
+        {
+            for d in found {
+                let src = std::fs::canonicalize(dir.join(d))?;
+                std::os::unix::fs::symlink(&src, checkout.join(d))?;
+            }
+            return Ok(None);
+        }
     }
     if config.verify.install_command.is_empty() {
         return Ok(None);
