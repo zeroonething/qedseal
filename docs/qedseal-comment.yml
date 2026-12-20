@@ -1,0 +1,29 @@
+# .github/workflows/qedseal-comment.yml
+#
+# Posts the QEDseal comment on pull requests from forks. A fork's pull request
+# run gets a read-only token, so the QEDseal step there leaves a bundle
+# (artifact qedseal-pr-bundle) instead of commenting. This workflow runs
+# afterwards in your repository, with a token that can comment, and never
+# checks out or runs the pull request's code: it reads the bundle as data,
+# finds the pull request from GitHub's record of the run, refuses a bundle
+# that names another pull request or head, and renders every string escaped.
+#
+# `workflows:` must name your QEDseal workflow (its `name:`).
+name: QEDseal comment
+
+on:
+  workflow_run:
+    workflows: [QEDseal]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+  actions: read
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: zeroonething/qedseal/comment@v0

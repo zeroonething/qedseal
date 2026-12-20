@@ -69,7 +69,7 @@ pub enum SignMode {
     Auto,
     /// The local Ed25519 receipt key.
     Local,
-    /// Sigstore keyless (needs a CI OIDC token, e.g. GitHub Actions `id-token: write`).
+    /// Sigstore keyless: the CI OIDC identity (GitHub Actions `id-token: write`), or outside CI a browser login.
     Sigstore,
 }
 

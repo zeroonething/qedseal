@@ -1,0 +1,146 @@
+{
+  "description": "Per vector: whether the receipt is valid, each browser check's expected status, and the check the Rust verifier fails in (rustArea). Read by site/test/verify.test.ts and crates/qedseal/tests/vectors.rs.",
+  "vectors": {
+    "local": {
+      "note": "Untouched local-key receipt (deterministic Ed25519 key).",
+      "valid": true,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "trusted-signer": "pass",
+        "subjects": "pass"
+      }
+    },
+    "local-payload-byte": {
+      "note": "One byte of the signed statement changed (createdAt year).",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "fail",
+        "trusted-signer": "pass",
+        "subjects": "pass"
+      },
+      "rustArea": "signature"
+    },
+    "local-other-key": {
+      "note": "The same statement signed by another Ed25519 key that the config does not trust.",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "trusted-signer": "fail",
+        "subjects": "pass"
+      },
+      "rustArea": "trusted-signer"
+    },
+    "local-subject-differs": {
+      "note": "src/pricing.ts at the commit differs from the receipt's digest.",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "trusted-signer": "pass",
+        "subjects": "fail"
+      },
+      "rustArea": "subjects"
+    },
+    "sigstore-ts": {
+      "note": "Untouched Sigstore receipt from zeroonething/qedseal-demo PR #4 (qedseal 0.2.0).",
+      "valid": true,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "certificate-chain": "pass",
+        "identity": "pass",
+        "rekor-inclusion": "pass",
+        "envelope-match": "pass",
+        "sct": "not-checked",
+        "subjects": "pass"
+      }
+    },
+    "sigstore-py": {
+      "note": "Untouched Sigstore receipt from zeroonething/qedseal-demo-python PR #6 (qedseal 0.3.1).",
+      "valid": true,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "certificate-chain": "pass",
+        "identity": "pass",
+        "rekor-inclusion": "pass",
+        "envelope-match": "pass",
+        "sct": "not-checked",
+        "subjects": "pass"
+      }
+    },
+    "sigstore-payload-byte": {
+      "note": "One byte of the receipt envelope's statement changed; the bundle is untouched.",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "fail",
+        "certificate-chain": "pass",
+        "identity": "pass",
+        "rekor-inclusion": "pass",
+        "envelope-match": "fail",
+        "sct": "not-checked",
+        "subjects": "pass"
+      },
+      "rustArea": "signature"
+    },
+    "sigstore-identity-untrusted": {
+      "note": "The config at the commit trusts another workflow, not the certificate's.",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "certificate-chain": "pass",
+        "identity": "fail",
+        "rekor-inclusion": "pass",
+        "envelope-match": "pass",
+        "sct": "not-checked",
+        "subjects": "pass"
+      },
+      "rustArea": "identity"
+    },
+    "sigstore-subject-differs": {
+      "note": "src/pricing.ts at the commit differs from the receipt's digest.",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "certificate-chain": "pass",
+        "identity": "pass",
+        "rekor-inclusion": "pass",
+        "envelope-match": "pass",
+        "sct": "not-checked",
+        "subjects": "fail"
+      },
+      "rustArea": "subjects"
+    },
+    "sigstore-rekor-proof": {
+      "note": "One hash of the Rekor inclusion proof altered.",
+      "valid": false,
+      "checks": {
+        "payload-type": "pass",
+        "statement": "pass",
+        "signature": "pass",
+        "certificate-chain": "pass",
+        "identity": "pass",
+        "rekor-inclusion": "fail",
+        "envelope-match": "pass",
+        "sct": "not-checked",
+        "subjects": "pass"
+      },
+      "rustArea": "rekor-inclusion"
+    }
+  }
+}

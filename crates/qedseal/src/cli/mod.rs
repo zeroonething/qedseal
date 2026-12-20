@@ -6,9 +6,12 @@ use crate::core::output::{Globals, emit_error};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+pub mod comment;
 pub mod doctor;
+pub mod fetch;
 pub mod init;
 pub mod mcp;
+pub mod publish;
 pub mod receipt;
 pub mod report;
 pub mod run;
@@ -49,10 +52,16 @@ pub enum Commands {
     Run(run::Args),
     /// Write a signed receipt for the last run.
     Receipt(receipt::Args),
+    /// Publish a receipt to the repository's qedseal-receipts branch.
+    Publish(publish::Args),
     /// Render the last run or a receipt as Markdown (PR comment) or JSON.
     Report(report::Args),
     /// Check a receipt's signature and digests, then re-run its claims.
     Verify(verify::Args),
+    /// Download a repository's published receipt (from its qedseal-receipts branch).
+    Fetch(fetch::Args),
+    /// Render a fork pull request's comment from the bundle its CI run left (for a workflow_run job).
+    Comment(comment::Args),
     /// Open a receipt in the local viewer.
     View(view::Args),
     /// Serve the QEDseal tools over MCP (stdio).
@@ -75,8 +84,11 @@ fn dispatch(cli: Cli, g: &Globals) -> QedResult<i32> {
         Commands::Spec(a) => spec::run(a, g),
         Commands::Run(a) => run::run(a, g),
         Commands::Receipt(a) => receipt::run(a, g),
+        Commands::Publish(a) => publish::run(a, g),
         Commands::Report(a) => report::run(a, g),
         Commands::Verify(a) => verify::run(a, g),
+        Commands::Fetch(a) => fetch::run(a, g),
+        Commands::Comment(a) => comment::run(a, g),
         Commands::View(a) => view::run(a, g),
         Commands::Mcp(a) => mcp::run(a, g),
         Commands::Doctor(a) => doctor::run(a, g),

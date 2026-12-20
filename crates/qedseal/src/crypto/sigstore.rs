@@ -72,23 +72,118 @@ fn signing_failed(what: impl std::fmt::Display) -> QedError {
     .next("retry, or sign with the local key: qedseal receipt --sign local")
 }
 
-/// Sign an in-toto statement keylessly with the ambient CI identity.
+/// Where a keyless signature's identity comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenFlow {
+    /// The CI job's own OIDC token (GitHub Actions with `id-token: write`).
+    Ambient,
+    /// A person logs in to Sigstore's OAuth provider in a browser; with
+    /// `out_of_band` they paste a code instead of a local redirect.
+    Interactive { out_of_band: bool },
+    /// No identity can be had here, and why.
+    Unavailable(String),
+}
+
+/// Pick the token flow from the facts of the environment.
+pub fn choose_token_flow(
+    ci_oidc: bool,
+    mcp: bool,
+    ci: bool,
+    terminal: bool,
+    out_of_band: bool,
+) -> TokenFlow {
+    if ci_oidc {
+        TokenFlow::Ambient
+    } else if mcp {
+        TokenFlow::Unavailable(
+            "Sigstore signing outside CI needs a person at a browser, which an MCP agent cannot do; a human runs `qedseal receipt --sign sigstore` in a terminal".into(),
+        )
+    } else if ci {
+        TokenFlow::Unavailable(
+            "no OIDC identity token: keyless signing in CI runs in GitHub Actions with `permissions: id-token: write`".into(),
+        )
+    } else if !terminal {
+        TokenFlow::Unavailable(
+            "Sigstore signing outside CI logs you in through a browser, which needs a terminal; run `qedseal receipt --sign sigstore` in one".into(),
+        )
+    } else {
+        TokenFlow::Interactive { out_of_band }
+    }
+}
+
+fn current_token_flow() -> TokenFlow {
+    use std::io::IsTerminal;
+    let set = |v: &str| std::env::var(v).is_ok_and(|s| !s.is_empty() && s != "false" && s != "0");
+    choose_token_flow(
+        actions_oidc_available(),
+        set("QEDSEAL_MCP"),
+        set("CI") || set("GITHUB_ACTIONS"),
+        std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+        set("QEDSEAL_SIGSTORE_OOB"),
+    )
+}
+
+/// Talks to the person on stderr, so `--json` output stays clean.
+struct TerminalLogin;
+
+impl sigstore_sign::oidc::HtmlTemplates for TerminalLogin {}
+
+impl sigstore_sign::oidc::AuthCallback for TerminalLogin {
+    fn auth_url_ready(&self, url: &str, mode: sigstore_sign::oidc::AuthMode) {
+        match mode {
+            sigstore_sign::oidc::AuthMode::BrowserRedirect => eprintln!(
+                "Opening a browser to log in to Sigstore. If it does not open, visit:\n  {url}"
+            ),
+            _ => eprintln!("Open this link in a browser to log in to Sigstore:\n  {url}"),
+        }
+    }
+
+    fn prompt_for_code(&self) -> std::io::Result<sigstore_sign::oidc::SecretString> {
+        use std::io::Write;
+        eprint!("Paste the verification code: ");
+        std::io::stderr().flush()?;
+        let mut code = String::new();
+        std::io::stdin().read_line(&mut code)?;
+        Ok(sigstore_sign::oidc::SecretString::new(code.trim()))
+    }
+}
+
+/// Sign an in-toto statement keylessly: with the CI job's identity, or, outside
+/// CI, with the identity a person logs in with in a browser.
 pub fn sign_statement(statement: Vec<u8>) -> QedResult<SigstoreSignature> {
+    let flow = current_token_flow();
+    if let TokenFlow::Unavailable(reason) = &flow {
+        return Err(QedError::new(ErrorKind::SigningFailed, reason.clone())
+            .next("qedseal receipt --sign local"));
+    }
     let bundle = block_on(async move {
-        let token = IdentityToken::detect_ambient()
-            .await
-            .map_err(signing_failed)?
-            .ok_or_else(|| {
-                QedError::new(
-                    ErrorKind::SigningFailed,
-                    "no OIDC identity token: keyless signing runs in GitHub Actions with `permissions: id-token: write`",
-                )
-                .next("qedseal receipt --sign local")
-            })?;
         let context = match SigningContext::production().await {
             Ok(c) => c,
             Err(_) => SigningContext::from_embedded(SigstoreInstance::PublicGood)
                 .map_err(signing_failed)?,
+        };
+        let token = match flow {
+            TokenFlow::Interactive { out_of_band } => {
+                use sigstore_sign::oidc::{AuthOptions, OAuthClient, OAuthConfig};
+                OAuthClient::new(OAuthConfig::dex(SIGSTORE_OAUTH_URL))
+                    .map_err(signing_failed)?
+                    .authenticate_with_options(
+                        TerminalLogin,
+                        AuthOptions::new().with_force_oob(out_of_band),
+                    )
+                    .await
+                    .map_err(signing_failed)?
+            }
+            _ => IdentityToken::detect_ambient()
+                .await
+                .map_err(signing_failed)?
+                .ok_or_else(|| {
+                    QedError::new(
+                        ErrorKind::SigningFailed,
+                        "no OIDC identity token: keyless signing runs in GitHub Actions with `permissions: id-token: write`",
+                    )
+                    .next("qedseal receipt --sign local")
+                })?,
         };
         context
             .signer(token)
@@ -98,6 +193,9 @@ pub fn sign_statement(statement: Vec<u8>) -> QedResult<SigstoreSignature> {
     })?;
     signature_from_bundle(&bundle)
 }
+
+/// Sigstore's public-good OAuth provider (Dex), for logins outside CI.
+pub const SIGSTORE_OAUTH_URL: &str = "https://oauth2.sigstore.dev/auth";
 
 /// Read what the receipt records from a bundle.
 pub fn signature_from_bundle(bundle: &Bundle) -> QedResult<SigstoreSignature> {

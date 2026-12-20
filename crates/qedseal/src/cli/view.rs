@@ -35,6 +35,19 @@ fn open_browser(url: &str) {
         .spawn();
 }
 
+/// The hosted viewer link when this receipt is published from a GitHub repository.
+fn hosted_link(g: &Globals, receipt: &std::path::Path) -> Option<String> {
+    let root = crate::scope::git::toplevel(&g.cwd).ok()?;
+    let path = if receipt.is_absolute() {
+        receipt.to_path_buf()
+    } else {
+        g.cwd.join(receipt)
+    };
+    let file = crate::receipt::read_receipt(&path).ok()?;
+    let st = crate::receipt::statement_unverified(&file).ok()?;
+    crate::registry::published_link(&root, &st.predicate.result.head)
+}
+
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
     if let Some(out) = &args.html {
         let page = page_for(&g.cwd, &args.receipt, false)?;
@@ -46,14 +59,23 @@ pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
         );
         return Ok(0);
     }
+    let hosted = hosted_link(g, &args.receipt);
     let viewer = Viewer::bind(&g.cwd, &args.receipt, args.port)?;
-    emit(g, &serde_json::json!({ "url": viewer.url }), || {
-        format!(
-            "viewing {} at {} (Ctrl-C to stop)",
-            args.receipt.display(),
-            viewer.url
-        )
-    });
+    emit(
+        g,
+        &serde_json::json!({ "url": viewer.url, "hosted": hosted }),
+        || {
+            let mut s = format!(
+                "viewing {} at {} (Ctrl-C to stop)",
+                args.receipt.display(),
+                viewer.url
+            );
+            if let Some(h) = &hosted {
+                s.push_str(&format!("\npublished: {h}"));
+            }
+            s
+        },
+    );
     if !args.no_open && !g.json {
         open_browser(&viewer.url);
     }

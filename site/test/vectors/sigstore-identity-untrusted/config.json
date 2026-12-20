@@ -1,0 +1,43 @@
+{
+  "adapter": {
+    "command": [
+      "node",
+      "node_modules/@qedseal/typescript/dist/main.js"
+    ],
+    "id": "typescript"
+  },
+  "adapterConfig": {
+    "lintCommand": [
+      "npx",
+      "eslint"
+    ],
+    "testCommand": [
+      "npx",
+      "vitest",
+      "run"
+    ],
+    "tsconfig": "tsconfig.json"
+  },
+  "baseRef": "main",
+  "settings": {
+    "mutationThreshold": 80,
+    "numRuns": 200,
+    "seed": 42,
+    "stepTimeoutMs": 300000
+  },
+  "trustedIdentities": [
+    {
+      "identity": "https://github.com/zeroonething/qedseal-demo/.github/workflows/other.yml",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "role": "receipt"
+    }
+  ],
+  "trustedKeys": [],
+  "verify": {
+    "installCommand": [
+      "npm",
+      "ci"
+    ]
+  },
+  "version": 1
+}

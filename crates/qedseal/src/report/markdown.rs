@@ -152,21 +152,46 @@ fn no_verified(s: &str) -> String {
     out
 }
 
-/// Prose for a table cell: one line, pipes escaped, no "verified".
-fn cell(s: &str) -> String {
-    no_verified(s)
-        .replace(['\r', '\n'], " ")
-        .replace('|', "\\|")
+/// Text from tools or a pull request rendered as plain text: HTML is turned
+/// into entities and Markdown punctuation is escaped, so nothing in it becomes
+/// a link, an image, markup or formatting.
+pub fn md_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '&' => out.push_str("&amp;"),
+            '\\' | '`' | '*' | '_' | '[' | ']' | '(' | ')' | '!' | '|' | '~' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '\r' | '\n' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
-/// An identifier in a code span inside a table cell.
-fn code_cell(s: &str) -> String {
-    format!("`{}`", s.replace('`', "'").replace('|', "\\|"))
+/// Prose for a table cell: one line, escaped, no "verified".
+pub(crate) fn cell(s: &str) -> String {
+    md_text(&no_verified(s))
 }
 
-/// Prose outside tables: one line, no "verified".
-fn prose(s: &str) -> String {
-    no_verified(s).replace(['\r', '\n'], " ")
+/// An identifier in a code span inside a table cell. Code spans render their
+/// content literally; backticks and pipes are the only way out of one.
+pub(crate) fn code_cell(s: &str) -> String {
+    format!(
+        "`{}`",
+        s.replace('`', "'")
+            .replace('|', "\\|")
+            .replace(['\r', '\n'], " ")
+    )
+}
+
+/// Prose outside tables: one line, escaped, no "verified".
+pub(crate) fn prose(s: &str) -> String {
+    md_text(&no_verified(s))
 }
 
 /// A short form of a commit: 12 hex characters, keeping any suffix such as
@@ -257,7 +282,7 @@ pub fn summary(r: &RunResult, receipt: Option<&ReceiptInfo>) -> ReportSummary {
                 spec_label: c.spec_label,
                 label: claim_label(c),
                 verdict: c.verdict,
-                note: claim_note(c).map(|n| prose(&n)),
+                note: claim_note(c).map(|n| no_verified(&n).replace(['\r', '\n'], " ")),
             })
             .collect(),
         weakenings: r.weakenings.len(),
@@ -267,25 +292,9 @@ pub fn summary(r: &RunResult, receipt: Option<&ReceiptInfo>) -> ReportSummary {
     }
 }
 
-/// The Markdown report: sticky-comment marker, badge, heading, claims table,
-/// evidence weakening, signer (receipts only) and a re-check footer.
-pub fn to_markdown(r: &RunResult, receipt: Option<&ReceiptInfo>) -> String {
-    let label = badge_label(r);
+/// The claims table and the evidence weakening list.
+pub(crate) fn claims_and_weakenings(r: &RunResult) -> String {
     let mut md = String::new();
-    md.push_str(MARKER);
-    md.push('\n');
-    md.push_str(&format!("![QEDseal: {label}]({})\n\n", badge_url(r)));
-
-    let mut heading = format!("### QEDseal {}: {label}", r.verdict);
-    if !r.head.is_empty() {
-        heading.push_str(&format!(" at `{}`", short_ref(&r.head)));
-    }
-    if !r.base.is_empty() {
-        heading.push_str(&format!(" (base `{}`)", short_ref(&r.base)));
-    }
-    md.push_str(&heading);
-    md.push_str("\n\n");
-
     if r.claims.is_empty() {
         md.push_str("No changed functions were checked.\n\n");
     } else {
@@ -311,15 +320,38 @@ pub fn to_markdown(r: &RunResult, receipt: Option<&ReceiptInfo>) -> String {
         ));
         for w in &r.weakenings {
             md.push_str(&format!(
-                "- `{}` at `{}:{}`: {}\n",
+                "- `{}` at {}: {}\n",
                 weakening_id(w.kind),
-                w.file.replace('`', "'"),
-                w.line,
+                code_cell(&format!("{}:{}", w.file, w.line)),
                 prose(&w.message)
             ));
         }
         md.push('\n');
     }
+
+    md
+}
+
+/// The Markdown report: sticky-comment marker, badge, heading, claims table,
+/// evidence weakening, signer (receipts only) and a re-check footer.
+pub fn to_markdown(r: &RunResult, receipt: Option<&ReceiptInfo>) -> String {
+    let label = badge_label(r);
+    let mut md = String::new();
+    md.push_str(MARKER);
+    md.push('\n');
+    md.push_str(&format!("![QEDseal: {label}]({})\n\n", badge_url(r)));
+
+    let mut heading = format!("### QEDseal {}: {label}", r.verdict);
+    if !r.head.is_empty() {
+        heading.push_str(&format!(" at {}", code_cell(&short_ref(&r.head))));
+    }
+    if !r.base.is_empty() {
+        heading.push_str(&format!(" (base {})", code_cell(&short_ref(&r.base))));
+    }
+    md.push_str(&heading);
+    md.push_str("\n\n");
+
+    md.push_str(&claims_and_weakenings(r));
 
     if let Some(info) = receipt {
         let s = signer_summary(&info.signer);

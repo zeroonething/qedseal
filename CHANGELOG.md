@@ -4,6 +4,31 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-21
+
+Receipts go public. A repository publishes its receipts on a branch of its own, anyone can look them up by owner/repo on a hosted viewer and check them in the browser, and pull requests from forks can arrive with a receipt their author signed.
+
+### Added
+
+- `qedseal publish` writes a receipt and `index.json` to the repository's orphan `qedseal-receipts` branch, without touching the working tree. One entry per commit, newest first; publishing a commit again replaces its entry. The layout and the index schema are in [docs/receipt-registry.md](docs/receipt-registry.md).
+- The GitHub Action's `publish: true` publishes the signed receipt on pushes to the default branch (never from pull requests), retrying when another job pushed first, and links it in the job summary. New output `published-url`.
+- The hosted viewer at https://zeroonething.github.io/qedseal/: open `#/owner/repo` to list a repository's published receipts with their verdicts and tier/spec pairs, and open one to see every claim, the tiers run and not run, and weakened evidence. It re-checks the receipt in the browser: the signature, the Sigstore certificate chain, the Rekor inclusion proof and checkpoint, the signer against the repository's `qedseal.config.json` at that commit, and every file digest against GitHub. It says plainly that this is a signature check, not a re-run, and gives the command for the full re-run. See [docs/hosted-viewer.md](docs/hosted-viewer.md).
+- `qedseal verify --repo owner/repo <commit|latest>` and `qedseal fetch` get a published receipt and the repository over git and verify it on any machine. MCP tool `qedseal_fetch_receipt`.
+- Contributor receipts for fork pull requests. `qedseal verify --contributor` checks a receipt whose signer the repository does not trust: the signature against the key or certificate in the receipt, the file digests, and a clean re-run, and reports the signer as untrusted. On a fork pull request the action finds the receipt the contributor committed, reports it as stale when code changed after it, runs the ladder as usual, and leaves a bundle for a separate comment workflow ([docs/qedseal-comment.yml](docs/qedseal-comment.yml), using `zeroonething/qedseal/comment@v0`) that posts the comment without running any pull request code.
+- `qedseal receipt --sign sigstore` outside CI logs you in to Sigstore in a browser (or with a pasted code when `QEDSEAL_SIGSTORE_OOB=1`), so a contributor can sign with their own identity.
+- `qedseal view` prints the hosted link of a published receipt.
+
+### Changed
+
+- The pull request comment escapes Markdown and HTML in text that comes from tools, so a function name or test message can't add links, images or formatting.
+- `qedseal verify` reports `signerTrusted`, false only for a contributor's receipt.
+
+### Known limitations
+
+- The browser check doesn't check the Sigstore signed certificate timestamp or RFC 3161 timestamps, and doesn't recompute Rekor's envelope hash; `qedseal verify` checks the certificate timestamp. The viewer lists each of these as not checked.
+- The hosted viewer reads public repositories only.
+- A fork pull request's CI run uses the workflow file from the fork, so a malicious fork can make its own check pass. Require approval for workflows from outside contributors.
+
 ## [0.3.1] - 2026-12-20
 
 The pip install that 0.3.0 promised. PyPI refused the name `qedseal` as too similar to an existing project, so 0.3.0 reached npm, crates.io and GitHub but not PyPI.

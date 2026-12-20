@@ -30,6 +30,9 @@ This repository uses QEDseal. Before you say a change is done:
 7. A failing QEDseal check on a pull request means weakened evidence or a refused claim.
    Fix the cause and push again; never edit the workflow, `fail-on` or `qedseal.config.json`
    to get a pass.
+8. On a pull request from a fork, commit the receipt from step 5
+   (`.qedseal/receipts/<commit>.json`) in its own commit after the change, so CI can
+   re-check it. Run and seal again after any later code change.
 <!-- qedseal:end -->
 "#;
 

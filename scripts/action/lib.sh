@@ -50,3 +50,28 @@ resolve_signing() {
     *) echo "skip unknown signing mode '$signing' (use auto, sigstore or local)" ;;
   esac
 }
+
+# should_publish <publish input> <event name> <ref> <default branch> <receipt path>
+# Prints "yes" or "no <reason>". Receipts are published only from pushes to
+# the default branch, never from pull requests or forks.
+should_publish() {
+  local publish=$1 event=$2 ref=$3 default_branch=$4 receipt=$5
+  if [[ "$publish" != true ]]; then
+    echo "no publishing is off (publish: false)"
+  elif [[ -z "$receipt" ]]; then
+    echo "no there is no signed receipt to publish"
+  elif [[ "$event" != push ]]; then
+    echo "no receipts are published only from pushes to the default branch, not from $event events"
+  elif [[ "$ref" != "refs/heads/$default_branch" ]]; then
+    echo "no receipts are published only from the default branch ($default_branch), not $ref"
+  else
+    echo yes
+  fi
+}
+
+# viewer_url <owner/repo> [commit]
+viewer_url() {
+  local url="https://zeroonething.github.io/qedseal/#/$1"
+  [[ -n "${2:-}" ]] && url="$url/$2"
+  echo "$url"
+}

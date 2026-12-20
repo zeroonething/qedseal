@@ -1,0 +1,34 @@
+name: QEDseal fork comment
+description: Post the QEDseal comment on a fork pull request from the bundle its unprivileged run left. Runs on workflow_run, checks out and runs no pull request code.
+author: zeroonething
+branding:
+  icon: message-square
+  color: green
+
+inputs:
+  version:
+    description: qedseal version to install. Default - the version of this action.
+    default: ""
+  github-token:
+    description: Token used to read the triggering run's artifact and post the comment (needs pull-requests - write and actions - read).
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install qedseal
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+      run: GITHUB_ACTION_PATH="$GITHUB_ACTION_PATH/.." bash "$GITHUB_ACTION_PATH/../scripts/action/install.sh"
+
+    - name: Comment on the fork pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        RUN_EVENT: ${{ github.event.workflow_run.event }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+        HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      run: bash "$GITHUB_ACTION_PATH/../scripts/action/fork-comment.sh"

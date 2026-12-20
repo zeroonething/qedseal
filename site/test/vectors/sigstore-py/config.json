@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "adapter": {
+    "id": "python",
+    "command": [
+      "python3",
+      "-P",
+      "-m",
+      "qedseal_python"
+    ]
+  },
+  "baseRef": "main",
+  "settings": {
+    "seed": 42,
+    "numRuns": 200,
+    "mutationThreshold": 80,
+    "stepTimeoutMs": 300000
+  },
+  "trustedKeys": [
+    {
+      "keyid": "ed25519:5120f3cc97c62aaa",
+      "role": "receipt",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEALSyUG1MZEnYlgp1jmXhjU8qzXp52Q3+vXdf7FpAZGmM=\n-----END PUBLIC KEY-----\n",
+      "owner": "aakashpawar"
+    },
+    {
+      "keyid": "ed25519:1bdebc3928b0af99",
+      "role": "approval",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3D+AP1BdfwkJbZfPAI4srSQp91Jg9uS7XZjcB4ZWlh0=\n-----END PUBLIC KEY-----\n",
+      "owner": "aakashpawar"
+    }
+  ],
+  "trustedIdentities": [
+    {
+      "role": "receipt",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "identity": "https://github.com/zeroonething/qedseal-demo-python/.github/workflows/qedseal.yml"
+    }
+  ],
+  "verify": {
+    "installCommand": [
+      "python3",
+      "-m",
+      "pip",
+      "install",
+      "-r",
+      "requirements.txt"
+    ]
+  },
+  "adapterConfig": {
+    "lintCommand": [
+      "python",
+      "-m",
+      "ruff",
+      "check"
+    ],
+    "pythonPath": [
+      "src",
+      "."
+    ],
+    "testCommand": [
+      "python",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "typeCommand": [
+      "python",
+      "-m",
+      "mypy"
+    ]
+  }
+}

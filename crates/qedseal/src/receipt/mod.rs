@@ -1,6 +1,7 @@
 //! Receipts: build, sign, and (in verify.rs) check them.
 
 pub mod build;
+pub mod contributor;
 pub mod sign;
 pub mod verify;
 
