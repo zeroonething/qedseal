@@ -61,6 +61,23 @@ else
   echo "::endgroup::"
 fi
 
+# Publishing (default-branch pushes only).
+read -r pub pub_note <<<"$(should_publish "${INPUT_PUBLISH:-false}" "${GITHUB_EVENT_NAME:-}" "${GITHUB_REF:-}" "${DEFAULT_BRANCH:-}" "$receipt")"
+published_url=""
+if [[ "$pub" == yes ]]; then
+  echo "::group::publish the receipt to qedseal-receipts"
+  if (cd "$(git rev-parse --show-toplevel)" && bash "$GITHUB_ACTION_PATH/scripts/action/publish.sh" "$receipt"); then
+    published_url=$(viewer_url "$GITHUB_REPOSITORY" "$(jq -r .commit "$out_dir/receipt-report.json")")
+    notes+=("Published to the \`qedseal-receipts\` branch: [open it on the hosted viewer]($published_url).")
+  else
+    notes+=("Not published: pushing to the \`qedseal-receipts\` branch failed; see the job log. The job needs \`permissions: contents: write\`.")
+  fi
+  echo "::endgroup::"
+elif [[ "${INPUT_PUBLISH:-false}" == true ]]; then
+  notes+=("Not published: $pub_note.")
+fi
+output published-url "$published_url"
+
 # Report.
 # Run from the repository root so the re-check command shows the receipt's
 # path in the repository, not the runner's checkout path.
@@ -78,6 +95,20 @@ if ((${#notes[@]})); then
     echo
     for n in "${notes[@]}"; do echo "> $n"; done
   } >>"$out_dir/comment.md"
+fi
+# Fork pull requests: the contributor's receipt and the bundle for the
+# comment workflow; the fork's comment replaces the plain report.
+if [[ -n "${PR_HEAD_REPO:-}" && "$PR_HEAD_REPO" != "${GITHUB_REPOSITORY:-}" ]]; then
+  output fork true
+  echo "::group::contributor receipt"
+  if bundle=$(bash "$GITHUB_ACTION_PATH/scripts/action/contributor.sh" "$base" "$out_dir"); then
+    output bundle-dir "$(dirname "$bundle")"
+    qedseal --json comment --from "$bundle" --pr "$PR_NUMBER" --head-sha "$(jq -r .headSha "$bundle")" --out "$out_dir/comment.md" >/dev/null ||
+      echo "::warning title=QEDseal::could not render the fork comment; the plain report is in the job summary"
+  else
+    echo "::warning title=QEDseal::could not write the pull request bundle; the comment workflow will have nothing to post"
+  fi
+  echo "::endgroup::"
 fi
 cat "$out_dir/comment.md" >>"$GITHUB_STEP_SUMMARY"
 

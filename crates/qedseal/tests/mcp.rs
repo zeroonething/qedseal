@@ -143,6 +143,7 @@ fn lists_the_loop_tools_and_no_approve_tool() {
         "qedseal_explain",
         "qedseal_receipt",
         "qedseal_verify",
+        "qedseal_fetch_receipt",
     ] {
         assert!(names.contains(&want), "missing {want} in {names:?}");
     }

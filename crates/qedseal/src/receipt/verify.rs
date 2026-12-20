@@ -15,7 +15,7 @@ use crate::core::types::{
 use crate::crypto::{dsse, keys, sigstore};
 use crate::ladder::{RunOptions, run_ladder};
 use crate::scope::git;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -33,9 +33,13 @@ pub struct VerifyOptions {
     pub trust_issuer: Option<String>,
     /// Use the Sigstore trust root built into QEDseal instead of fetching it.
     pub offline_trust_root: bool,
+    /// A contributor's receipt (e.g. sent with a fork pull request): check the
+    /// signature against the key or certificate in the receipt itself, and
+    /// report the signer as untrusted instead of refusing it.
+    pub contributor: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Difference {
     pub function: String,
@@ -44,14 +48,17 @@ pub struct Difference {
     pub rerun: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyReport {
     pub receipt: String,
     pub commit: String,
     pub signer: String,
     pub trusted_by: String,
-    pub signature: &'static str,
+    /// False only for a contributor's receipt whose signer this repository does not trust.
+    #[serde(default = "yes")]
+    pub signer_trusted: bool,
+    pub signature: String,
     pub subjects_checked: usize,
     /// The verdict the receipt records for the change.
     pub receipt_verdict: Verdict,
@@ -62,6 +69,14 @@ pub struct VerifyReport {
     pub verdict: Verdict,
     pub summary: String,
 }
+
+fn yes() -> bool {
+    true
+}
+
+/// Who a contributor's receipt is trusted by when the repository does not trust its signer.
+pub const UNTRUSTED_CONTRIBUTOR: &str =
+    "nobody: a contributor's signer, not trusted by this repository";
 
 fn trusted_receipt_key(
     root: &Path,
@@ -170,8 +185,32 @@ fn verify_sigstore(
             ),
         ));
     }
-    let trusted_by = trusted_identity(root, commit, &v.identity, &v.issuer, opts)?;
+    let trusted_by = match trusted_identity(root, commit, &v.identity, &v.issuer, opts) {
+        Ok(t) => t,
+        Err(e) if opts.contributor && e.kind == ErrorKind::UntrustedSigner => {
+            UNTRUSTED_CONTRIBUTOR.to_string()
+        }
+        Err(e) => return Err(e),
+    };
     Ok((v.payload, v.identity, trusted_by))
+}
+
+/// The public key a contributor's local-key receipt carries, after checking
+/// that it is the key its keyid names.
+fn contributor_key(receipt: &crate::core::types::ReceiptFile) -> QedResult<String> {
+    let pem = receipt.signer.public_key_pem.clone().ok_or_else(|| {
+        QedError::new(
+            ErrorKind::ReceiptInvalid,
+            "the contributor's receipt carries no public key",
+        )
+    })?;
+    if keys::key_id(&keys::verifying_key_from_pem(&pem)?) != receipt.signer.keyid {
+        return Err(QedError::new(
+            ErrorKind::SignatureInvalid,
+            "the receipt's public key is not the key its keyid names",
+        ));
+    }
+    Ok(pem)
 }
 
 /// Check the signature and return the statement.
@@ -211,7 +250,14 @@ fn verified_statement(
     let (payload, signer, trusted_by) = match receipt.signer.kind {
         SignerKind::LocalKey => {
             let (pem, trusted_by) =
-                trusted_receipt_key(root, &commit, &receipt.signer.keyid, opts)?;
+                match trusted_receipt_key(root, &commit, &receipt.signer.keyid, opts) {
+                    Ok(t) => t,
+                    Err(e) if opts.contributor && e.kind == ErrorKind::UntrustedSigner => (
+                        contributor_key(&receipt)?,
+                        UNTRUSTED_CONTRIBUTOR.to_string(),
+                    ),
+                    Err(e) => return Err(e),
+                };
             (
                 dsse::verify_envelope(&receipt.envelope, &pem)?,
                 receipt.signer.keyid.clone(),
@@ -468,9 +514,10 @@ pub fn verify_receipt(
     let mut report = VerifyReport {
         receipt: path.display().to_string(),
         commit: recorded.head.clone(),
+        signer_trusted: trusted_by != UNTRUSTED_CONTRIBUTOR,
         signer,
         trusted_by,
-        signature: "valid",
+        signature: "valid".into(),
         subjects_checked,
         receipt_verdict: recorded.verdict,
         rerun_verdict: None,

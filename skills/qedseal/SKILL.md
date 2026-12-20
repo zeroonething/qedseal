@@ -53,6 +53,16 @@ otherwise the CLI with `--json`.
    CI OIDC token is present). A failing QEDseal check means weakened evidence
    or a refused claim: fix the cause and push again. Never edit the workflow,
    `fail-on` or `qedseal.config.json` to get a pass.
+9. **Pull requests to someone else's repository (from a fork).** CI there cannot
+   sign for you, so send a receipt: after step 7, commit
+   `.qedseal/receipts/<commit>.json` as its own commit with nothing else in it,
+   and push. The maintainers' CI re-checks it and shows you as an untrusted
+   contributor signer; if you change code after it, the receipt goes stale, so
+   run and seal again before pushing.
+10. **Someone else's receipts.** `qedseal fetch <owner/repo> [commit]` or the
+   `qedseal_fetch_receipt` tool gets a published receipt and checks its
+   signature; `qedseal verify --repo <owner/repo> <commit>` re-runs it. Report
+   what was re-run and what was only signature-checked.
 
 ## Never weaken evidence
 

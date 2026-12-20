@@ -284,5 +284,6 @@ jobs:
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
+          ./actionlint -color docs/qedseal-comment.yml
       - run: shellcheck -x scripts/action/*.sh
       - run: bash scripts/action/test-fail-on.sh

@@ -1,6 +1,7 @@
 //! Reports for other tools and for people: SARIF for code scanning, Markdown
 //! and JSON for pull request comments and job summaries.
 
+pub mod fork;
 pub mod markdown;
 pub mod sarif;
 

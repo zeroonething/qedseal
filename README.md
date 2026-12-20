@@ -146,6 +146,8 @@ steps:
       fetch-depth: 0
   - run: npm ci
   - uses: zeroonething/qedseal@v0
+    with:
+      publish: true # on default-branch pushes; needs contents: write
 ```
 
 Every pull request gets a check, one comment (updated on each push) with a
@@ -161,13 +163,38 @@ adapter itself. Run `npx qedseal init --github` once so
 forks: [docs/github-action.md](docs/github-action.md). A live example:
 [zeroonething/qedseal-demo](https://github.com/zeroonething/qedseal-demo).
 
+## Public receipts and outside contributors
+
+Add `publish: true` to the action and every receipt from your default branch
+lands in the repository's own `qedseal-receipts` branch. Anyone can then open
+them on the hosted viewer, which checks each receipt's signature, transparency
+log entry, signer and file digests in the browser:
+
+```text
+https://zeroonething.github.io/qedseal/#/<owner>/<repo>
+```
+
+or re-check one fully, re-running every claim, on their own machine:
+
+```sh
+npx qedseal verify --repo <owner>/<repo> latest
+```
+
+Pull requests from forks can arrive with a receipt. The contributor runs
+`qedseal run` and `qedseal receipt` in their fork and commits the receipt; CI
+re-checks it without privileges and shows the contributor as an untrusted
+signer, and a small comment workflow that runs no pull request code posts the
+result. See [docs/hosted-viewer.md](docs/hosted-viewer.md),
+[docs/receipt-registry.md](docs/receipt-registry.md) and
+[docs/github-action.md](docs/github-action.md#pull-requests-from-forks).
+
 ## For agents
 
 QEDseal is built to be driven by an agent and checked by a human.
 
 - **MCP.** `qedseal mcp` serves `qedseal_init`, `qedseal_scope`, `qedseal_spec_list`,
-  `qedseal_spec_draft`, `qedseal_run`, `qedseal_explain`, `qedseal_receipt` and
-  `qedseal_verify`. There is no approve tool, on purpose.
+  `qedseal_spec_draft`, `qedseal_run`, `qedseal_explain`, `qedseal_receipt`,
+  `qedseal_verify` and `qedseal_fetch_receipt`. There is no approve tool, on purpose.
 - **CLI.** Every command takes `--json`, and errors carry a fixed `kind` and the
   next command to run. Exit codes are 0 accepted, 1 refused, 2 usage, 3 could not tell.
 - **Agent Skill.** [`skills/qedseal/SKILL.md`](skills/qedseal/SKILL.md).
@@ -220,11 +247,14 @@ approve them. [docs/trust-model.md](docs/trust-model.md) has the details.
 
 ## Status
 
-0.3.0 adds Python (mypy, pytest, Hypothesis, mutmut, and CrossHair as an opt-in
-T4) and a pip install with no Node. It builds on 0.2.0's GitHub Action and
-Sigstore keyless signing and 0.1.0's TypeScript and JavaScript support, local
-signing, the viewer, MCP and the Agent Skill. Not there yet are more languages,
-a hosted receipt viewer, T3, and the proof tiers (T5 Dafny, T6 Lean or AnTT).
+0.4.0 makes receipts public: a repository publishes them on its own
+`qedseal-receipts` branch, anyone looks them up and checks them on the hosted
+viewer or with `qedseal verify --repo`, and fork pull requests can carry a
+contributor's receipt. It builds on 0.3.0's Python support (mypy, pytest,
+Hypothesis, mutmut, and CrossHair as an opt-in T4), 0.2.0's GitHub Action and
+Sigstore keyless signing, and 0.1.0's TypeScript and JavaScript support, local
+signing, the local viewer, MCP and the Agent Skill. Not there yet are more
+languages, T3, and the proof tiers (T5 Dafny, T6 Lean or AnTT).
 The end-to-end tests run on Linux and macOS, and Windows is only built so far.
 
 ## Install other ways

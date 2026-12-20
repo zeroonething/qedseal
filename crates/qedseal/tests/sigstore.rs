@@ -112,3 +112,49 @@ fn doctor_reports_the_signing_mode() {
         "{r}"
     );
 }
+
+#[test]
+fn token_flow_picks_ambient_interactive_or_explains() {
+    use qedseal::crypto::sigstore::{TokenFlow, choose_token_flow};
+    // choose_token_flow(oidc, mcp, ci, terminal, oob)
+    assert_eq!(
+        choose_token_flow(true, false, true, false, false),
+        TokenFlow::Ambient
+    );
+    assert_eq!(
+        choose_token_flow(false, false, false, true, false),
+        TokenFlow::Interactive { out_of_band: false }
+    );
+    assert_eq!(
+        choose_token_flow(false, false, false, true, true),
+        TokenFlow::Interactive { out_of_band: true }
+    );
+    for (mcp, ci, terminal, why) in [
+        (true, false, true, "MCP"),
+        (false, true, true, "id-token: write"),
+        (false, false, false, "terminal"),
+    ] {
+        match choose_token_flow(false, mcp, ci, terminal, false) {
+            TokenFlow::Unavailable(reason) => assert!(reason.contains(why), "{reason}"),
+            other => {
+                panic!("want unavailable for mcp={mcp} ci={ci} terminal={terminal}, got {other:?}")
+            }
+        }
+    }
+}
+
+#[test]
+fn sigstore_outside_ci_without_a_terminal_says_how_to_log_in() {
+    let repo = create(Variant::Clean);
+    let home = tempfile::tempdir().unwrap();
+    ran(&repo, home.path());
+    let out = qedseal(&repo.root, home.path())
+        .env_remove("CI")
+        .args(["receipt", "--sign", "sigstore", "--out", "s.json"])
+        .output()
+        .unwrap();
+    let t = text(&out);
+    assert_eq!(out.status.code(), Some(3), "{t}");
+    assert!(t.contains("terminal"), "{t}");
+    assert!(t.contains("browser"), "{t}");
+}

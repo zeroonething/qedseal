@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "adapter": {
+    "id": "typescript",
+    "command": [
+      "node",
+      "node_modules/@qedseal/typescript/dist/main.js"
+    ]
+  },
+  "baseRef": "main",
+  "settings": {
+    "seed": 42,
+    "numRuns": 200,
+    "mutationThreshold": 80,
+    "stepTimeoutMs": 300000
+  },
+  "trustedKeys": [
+    {
+      "keyid": "ed25519:83ab31e2208ae4a4",
+      "role": "receipt",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAwFDFY3pE+oYp//PMzOIwDLNipj2Z2V/FQUUmb0MyRFo=\n-----END PUBLIC KEY-----\n",
+      "owner": "test vector"
+    }
+  ],
+  "verify": {
+    "installCommand": [
+      "npm",
+      "ci"
+    ]
+  },
+  "adapterConfig": {}
+}
