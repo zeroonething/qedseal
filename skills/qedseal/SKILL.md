@@ -45,6 +45,12 @@ otherwise the CLI with `--json`.
 7. **Seal it.** `qedseal receipt --json` writes `.qedseal/receipts/<commit>.json`.
    Report the receipt path, the overall verdict, and each claim's tier and spec
    label. Anyone can re-check it with `qedseal verify <receipt>`.
+8. **On pull requests.** If the repository runs the QEDseal GitHub Action, the
+   pull request gets a QEDseal check and comment, and in CI the receipt is
+   signed keylessly with Sigstore (`qedseal receipt --sign auto` does this when a
+   CI OIDC token is present). A failing QEDseal check means weakened evidence
+   or a refused claim: fix the cause and push again. Never edit the workflow,
+   `fail-on` or `qedseal.config.json` to get a pass.
 
 ## Never weaken evidence
 

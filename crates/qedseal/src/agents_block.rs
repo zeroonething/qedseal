@@ -27,6 +27,9 @@ This repository uses QEDseal. Before you say a change is done:
    change "verified" without them.
 6. A could-not-tell verdict (exit 3) means a check did not finish. Say so; do not
    report it as a pass or a failure.
+7. A failing QEDseal check on a pull request means weakened evidence or a refused claim.
+   Fix the cause and push again; never edit the workflow, `fail-on` or `qedseal.config.json`
+   to get a pass.
 <!-- qedseal:end -->
 "#;
 

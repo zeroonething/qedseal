@@ -80,8 +80,16 @@ those are the most useful bug reports the project gets.
 ## What `qedseal verify` checks
 
 1. The receipt is signed by a key that `qedseal.config.json` at the receipt's
-   commit trusts as a receipt key, or that you pass with `--trust-key`.
-2. The signature covers the whole statement (DSSE over the in-toto Statement).
+   commit trusts as a receipt key, or that you pass with `--trust-key`. A
+   Sigstore (keyless) receipt is instead checked against the Sigstore trust
+   root: the Fulcio certificate chain, its signed certificate timestamp, the
+   Rekor inclusion proof and checkpoint, and that the signature was logged while
+   the certificate was valid. Its certificate identity (the CI workflow and
+   issuer) must be one that `trustedIdentities` in `qedseal.config.json` at the
+   receipt's commit lists, or that you pass with `--trust-identity`.
+2. The signature covers the whole statement (DSSE over the in-toto Statement),
+   and for a Sigstore receipt the receipt's own envelope is exactly the one the
+   bundle signed.
 3. Every subject digest matches the file at that commit.
 4. Unless `--no-rerun` is given, it checks the commit out into a clean
    worktree, installs dependencies (or links them with `--deps-from`), re-runs
@@ -99,7 +107,12 @@ those are the most useful bug reports the project gets.
   receipt keys to trust. Pin a key with `--trust-key` when that matters.
 - The machine that signed the receipt. A receipt key on a compromised machine
   signs whatever it is given, which is why `verify` re-runs the claims instead
-  of taking them on trust.
+  of taking them on trust. For Sigstore receipts that machine is the CI runner,
+  and you also trust GitHub's OIDC issuer, Fulcio and Rekor (the Sigstore
+  public-good instance) to issue certificates only to the workflow they name.
+- For Sigstore receipts, who can change the trusted workflow file: anyone who
+  can push to it can make it sign. Protect `.github/workflows/` with branch
+  protection or CODEOWNERS.
 - QEDseal itself. It is young and not audited. Please report anything that
   makes a claim look stronger than it is (see SECURITY.md).
 
