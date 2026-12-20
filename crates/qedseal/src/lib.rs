@@ -11,6 +11,7 @@ pub mod crypto;
 pub mod ladder;
 pub mod mcp;
 pub mod receipt;
+pub mod registry;
 pub mod report;
 pub mod scope;
 pub mod spec;

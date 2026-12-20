@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qedseal.dev/receipt-index/v0",
+  "title": "QEDseal receipt index v0",
+  "description": "index.json at the root of a repository's qedseal-receipts branch: its published receipts, newest first. A convenience for lookup only; verifiers check each receipt itself.",
+  "type": "object",
+  "required": ["schema", "updatedAt", "receipts"],
+  "properties": {
+    "schema": { "const": "https://qedseal.dev/receipt-index/v0" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "receipts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "verdict": { "enum": ["accepted", "refused", "could-not-tell", "skipped"] },
+    "entry": {
+      "type": "object",
+      "required": ["commit", "path", "createdAt", "verdict", "adapter", "qedsealVersion", "weakenings", "claims", "signer"],
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "path": { "type": "string", "pattern": "^receipts/[0-9a-f]{40}\\.json$" },
+        "createdAt": { "type": "string" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "adapter": { "type": "string" },
+        "qedsealVersion": { "type": "string" },
+        "weakenings": { "type": "integer", "minimum": 0 },
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["function", "tier", "specLabel", "verdict"],
+            "properties": {
+              "function": { "type": "string" },
+              "tier": { "oneOf": [{ "enum": ["T0", "T1", "T2", "T3", "T4", "T5", "T6"] }, { "type": "null" }] },
+              "specLabel": { "enum": ["S0", "S1", "S2", "S3"] },
+              "verdict": { "$ref": "#/$defs/verdict" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "signer": {
+          "type": "object",
+          "required": ["kind", "keyid"],
+          "properties": {
+            "kind": { "enum": ["local-key", "sigstore"] },
+            "keyid": { "type": "string" },
+            "identity": { "type": "string" },
+            "issuer": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

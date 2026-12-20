@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub mod doctor;
 pub mod init;
 pub mod mcp;
+pub mod publish;
 pub mod receipt;
 pub mod report;
 pub mod run;
@@ -49,6 +50,8 @@ pub enum Commands {
     Run(run::Args),
     /// Write a signed receipt for the last run.
     Receipt(receipt::Args),
+    /// Publish a receipt to the repository's qedseal-receipts branch.
+    Publish(publish::Args),
     /// Render the last run or a receipt as Markdown (PR comment) or JSON.
     Report(report::Args),
     /// Check a receipt's signature and digests, then re-run its claims.
@@ -75,6 +78,7 @@ fn dispatch(cli: Cli, g: &Globals) -> QedResult<i32> {
         Commands::Spec(a) => spec::run(a, g),
         Commands::Run(a) => run::run(a, g),
         Commands::Receipt(a) => receipt::run(a, g),
+        Commands::Publish(a) => publish::run(a, g),
         Commands::Report(a) => report::run(a, g),
         Commands::Verify(a) => verify::run(a, g),
         Commands::View(a) => view::run(a, g),
