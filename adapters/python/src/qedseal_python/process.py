@@ -94,7 +94,10 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
 
 
 def _resolve_program(program: str, cwd: str) -> str:
-    """A relative program path with a separator is relative to cwd, as recorded commands are."""
+    """``python`` is the adapter's own interpreter (see ``detect.python_command``);
+    a relative program path with a separator is relative to cwd."""
+    if program == "python":
+        return sys.executable
     if ("/" in program or os.sep in program) and not os.path.isabs(program):
         return str(Path(cwd, program))
     return program

@@ -26,24 +26,19 @@ def display(p: str | Path) -> str:
     return str(p).replace(os.sep, "/")
 
 
-def recorded_path(root: str, abs_path: str) -> str:
-    """A path as recorded in a command: repo-relative when inside the root, absolute otherwise."""
-    try:
-        rel = os.path.relpath(abs_path, root)
-    except ValueError:  # Another drive on Windows.
-        return display(abs_path)
-    if rel != "." and not rel.startswith("..") and not os.path.isabs(rel):
-        return display(rel)
-    return display(abs_path)
+PYTHON = "python"
 
 
 def python_command(root: str) -> str:
-    """The adapter's own interpreter (it runs inside the project's environment), as recorded.
+    """The adapter's own interpreter, as written in commands: plain ``python``.
 
-    Not resolved through symlinks: a virtualenv's ``python`` is a symlink, and
-    resolving it would leave the virtualenv.
+    The adapter runs inside the project's environment, so its interpreter is the
+    project's. Commands say ``python`` and ``process.run_process`` runs that as
+    ``sys.executable``, so ``qedseal.config.json`` and receipts hold no machine
+    path (a ``.venv`` path would not exist in CI or on another machine).
     """
-    return recorded_path(root, os.path.abspath(sys.executable))
+    del root
+    return PYTHON
 
 
 def _read_pyproject(root: str) -> dict[str, Any]:
@@ -202,6 +197,8 @@ def python_path_env(root: str, python_path: list[str]) -> dict[str, str]:
 
 def same_interpreter(program: str, root: str) -> bool:
     """Whether ``program`` (as configured) is the adapter's own interpreter."""
+    if program == PYTHON:
+        return True
     candidate = program if os.path.isabs(program) else os.path.join(root, program)
     if not ("/" in program or os.sep in program or os.path.isabs(program)):
         return False

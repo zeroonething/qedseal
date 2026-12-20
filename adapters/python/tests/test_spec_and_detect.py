@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
@@ -82,10 +83,19 @@ def test_detect(tmp_path):
     assert detect(str(tmp_path))["suggested"]["lintCommand"][1:] == ["-m", "ruff", "check"]
 
 
-def test_python_is_recorded_relative_inside_the_root(tmp_path, monkeypatch):
-    write(tmp_path, {"pyproject.toml": ""})
+def test_commands_say_python_not_a_machine_path(tmp_path, monkeypatch):
+    write(tmp_path, {"pyproject.toml": "[tool.ruff]\n"})
     monkeypatch.setattr(sys, "executable", str(tmp_path / ".venv" / "bin" / "python"))
-    assert detect(str(tmp_path))["suggested"]["testCommand"][0] == ".venv/bin/python"
+    s = detect(str(tmp_path))["suggested"]
+    assert s["testCommand"][0] == s["typeCommand"][0] == s["lintCommand"][0] == "python"
+
+
+def test_python_runs_as_the_adapters_own_interpreter(tmp_path):
+    from qedseal_python.process import run_process
+
+    r = run_process(["python", "-c", "import sys; print(sys.executable)"], str(tmp_path), 30_000)
+    assert r.exit_code == 0, r.stderr
+    assert os.path.samefile(r.stdout.strip(), sys.executable)
 
 
 def test_adapter_config_overrides(tmp_path):
