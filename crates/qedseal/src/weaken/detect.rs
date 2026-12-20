@@ -8,9 +8,13 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tree_sitter::Node;
 
+#[path = "python.rs"]
+mod python;
+
 /// Compare one file's base and head text. `None` = file absent on that side.
 ///
-/// Files that are not TypeScript/JavaScript are ignored. Rules:
+/// Files that are neither TypeScript/JavaScript nor Python are ignored. Rules
+/// (Python equivalents in [`python`]):
 ///
 /// * Test files ([`syntax::is_test_file`]): file deleted, test removed
 ///   (identified by `describe` path + title), test newly skipped (`.skip`,
@@ -21,6 +25,11 @@ use tree_sitter::Node;
 /// * Every file: `numRuns` lowered or removed, more `as any` /
 ///   `as unknown as` casts, more `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`
 ///   comments, more `eslint-disable` comments.
+/// * Python: pytest/unittest tests (removed, skipped by decorator, `pytestmark`
+///   or `pytest.skip`/`self.skipTest`, fewer or loosened `assert`s,
+///   `self.assert*` and `pytest.raises`), `*.qed.py` properties and T4 opt-ins
+///   removed or changed, `num_runs`/`max_examples` lowered, more `Any`,
+///   `# type: ignore` and `# noqa`/`# pylint: disable`.
 ///
 /// Findings are sorted by (file, line, kind) and deduplicated.
 pub fn compare_file(
@@ -29,7 +38,7 @@ pub fn compare_file(
     head: Option<&str>,
 ) -> QedResult<Vec<WeakeningFinding>> {
     let mut out = Vec::new();
-    if !syntax::is_ts_like(path) {
+    if syntax::Lang::of(path).is_none() {
         return Ok(out);
     }
     let spec = syntax::is_spec_file(path);
@@ -102,7 +111,7 @@ pub fn detect(
     verify_ref(root, head)?;
     let mut out = Vec::new();
     for file in changed_files {
-        if !syntax::is_ts_like(file) {
+        if syntax::Lang::of(file).is_none() {
             continue;
         }
         let b = git_show(root, base, file)?;
@@ -161,6 +170,9 @@ fn strength(a: &Assertion) -> Strength {
     }
     let n = a.args.len();
     let m = a.matcher.as_str();
+    if let Some(s) = python_strength(m, &a.args) {
+        return s;
+    }
     if a.negated {
         return match m {
             "toThrow" | "toThrowError" | "toBeUndefined" | "toBeNull" => Weak,
@@ -221,6 +233,60 @@ fn strength(a: &Assertion) -> Strength {
     }
 }
 
+/// Python assertions (`None` for anything else):
+///
+/// | Strong                                                         | Weak                                              |
+/// |----------------------------------------------------------------|---------------------------------------------------|
+/// | `assert` with `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`,| `assert x` (truthiness), `assert x is not None`   |
+/// | `is`; `self.assertEqual`/`In`/`AlmostEqual`/`Greater`/`Less`/  | `self.assertTrue`, `self.assertFalse`,            |
+/// | `Regex`/`CountEqual`/`*Equal`; `self.assertRaises(E)`,         | `self.assertIsNotNone`; `assertRaises`/           |
+/// | `pytest.raises(E)` / `pytest.warns(W)` for a specific E or a   | `pytest.raises` of `Exception`/`BaseException`    |
+/// | `match=`                                                       | with no `match=`                                  |
+fn python_strength(m: &str, args: &[String]) -> Option<Strength> {
+    use Strength::*;
+    let broad = || {
+        args.first()
+            .is_some_and(|a| matches!(a.as_str(), "Exception" | "BaseException"))
+            && !args.iter().any(|a| a.starts_with("match="))
+    };
+    Some(match m {
+        "assert (truthy)" | "assert is not None" => Weak,
+        "assert ==" | "assert !=" | "assert <" | "assert <=" | "assert >" | "assert >="
+        | "assert in" | "assert not" | "assert is" => Strong,
+        "self.assertTrue" | "self.assertFalse" | "self.assertIsNotNone" => Weak,
+        "self.assertRaises"
+        | "self.assertRaisesRegex"
+        | "self.assertWarns"
+        | "pytest.raises"
+        | "pytest.warns" => {
+            if broad() {
+                Weak
+            } else {
+                Strong
+            }
+        }
+        _ if m.starts_with("self.assert")
+            && [
+                "Equal",
+                "In",
+                "Greater",
+                "Less",
+                "Regex",
+                "CountEqual",
+                "Is",
+            ]
+            .iter()
+            .any(|k| m.contains(k)) =>
+        {
+            Strong
+        }
+        _ if m.starts_with("assert ") || m.starts_with("self.") || m.starts_with("pytest.") => {
+            Other
+        }
+        _ => return None,
+    })
+}
+
 fn loosened(base: &Assertion, head: &Assertion) -> bool {
     (head.negated && !base.negated)
         || (strength(base) == Strength::Strong && strength(head) == Strength::Weak)
@@ -265,6 +331,9 @@ impl Assertion {
         let args = if self.args.is_empty() { "()" } else { "(...)" };
         if self.matcher.is_empty() {
             "expect(...)".to_string()
+        } else if self.matcher.starts_with("assert ") {
+            // Python `assert` statements: `assert ==`, `assert (truthy)`.
+            self.matcher.clone()
         } else {
             format!("{not}{}{args}", self.matcher)
         }
@@ -281,6 +350,8 @@ struct Property {
 #[derive(Debug)]
 struct NumRuns {
     key: String,
+    /// The option's name as written: `numRuns`, `num_runs`, `max_examples`.
+    label: String,
     context: String,
     value: Option<u64>,
     line: u32,
@@ -295,8 +366,6 @@ struct Occurrence {
 
 impl Facts {
     fn extract(source: &str, path: &str) -> QedResult<Facts> {
-        let tree = syntax::parse(source, path)?;
-        let root = tree.root_node();
         let lines: Vec<&str> = source.lines().collect();
         let occ = |node: Node<'_>, snippet: String| {
             let line = start_line(node);
@@ -309,6 +378,11 @@ impl Facts {
                 snippet,
             }
         };
+        if syntax::Lang::of(path) == Some(syntax::Lang::Python) {
+            return python::extract(source, path, &occ);
+        }
+        let tree = syntax::parse(source, path)?;
+        let root = tree.root_node();
         let mut facts = Facts::default();
         if syntax::is_test_file(path) && !syntax::is_spec_file(path) {
             extract_tests(root, source, &mut facts, &occ);
@@ -355,6 +429,7 @@ impl Facts {
                 *n += 1;
                 facts.num_runs.push(NumRuns {
                     key: format!("{context}#{n}"),
+                    label: "numRuns".to_string(),
                     context,
                     value,
                     line: start_line(node),
@@ -767,6 +842,11 @@ impl Cx<'_> {
             h.properties.iter().map(|p| (p.key.as_str(), p)).collect();
         for bp in &b.properties {
             match head.get(bp.key.as_str()) {
+                None if bp.key.starts_with("t4:") => self.push(
+                    WeakeningKind::PropertyRemoved,
+                    bp.line,
+                    format!("T4 opt-in for '{}' was removed", &bp.key[3..]),
+                ),
                 None => self.push(
                     WeakeningKind::PropertyRemoved,
                     bp.line,
@@ -788,9 +868,9 @@ impl Cx<'_> {
         for br in &b.num_runs {
             let Some(bv) = br.value else { continue };
             let what = if br.context.is_empty() {
-                "numRuns".to_string()
+                br.label.clone()
             } else {
-                format!("numRuns in '{}'", br.context)
+                format!("{} in '{}'", br.label, br.context)
             };
             match head.get(br.key.as_str()) {
                 None => self.push(
