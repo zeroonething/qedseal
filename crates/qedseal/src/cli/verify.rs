@@ -4,12 +4,16 @@ use crate::core::errors::QedResult;
 use crate::core::output::{Globals, emit};
 use crate::core::verdict::exit_code_for;
 use crate::receipt::verify::{VerifyOptions, verify_receipt};
+use crate::registry::fetch::fetch_receipt;
 use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    /// The receipt file, e.g. .qedseal/receipts/<commit>.json.
+    /// The receipt file, e.g. .qedseal/receipts/<commit>.json; with --repo, a published commit or latest.
     pub receipt: PathBuf,
+    /// Fetch the receipt from this repository's qedseal-receipts branch (owner/repo on GitHub, or a git URL) and verify it in a cached clone.
+    #[arg(long)]
+    pub repo: Option<String>,
     /// Only check the signature and subject digests; do not re-run the claims.
     #[arg(long)]
     pub no_rerun: bool,
@@ -31,9 +35,17 @@ pub struct Args {
 }
 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
+    let (cwd, receipt) = match &args.repo {
+        Some(repo) => {
+            let which = args.receipt.to_string_lossy().into_owned();
+            let f = fetch_receipt(repo, Some(&which))?;
+            (f.clone, f.receipt)
+        }
+        None => (g.cwd.clone(), args.receipt.clone()),
+    };
     let report = verify_receipt(
-        &g.cwd,
-        &args.receipt,
+        &cwd,
+        &receipt,
         &VerifyOptions {
             rerun: !args.no_rerun,
             trust_keys: args.trust_key,

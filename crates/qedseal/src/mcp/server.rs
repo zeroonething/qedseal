@@ -13,6 +13,7 @@ use crate::core::types::{Tier, Verdict};
 use crate::ladder::{RunOptions, run_ladder};
 use crate::receipt::SignMode;
 use crate::receipt::verify::{VerifyOptions, verify_receipt};
+use crate::registry::fetch::fetch_receipt;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -97,6 +98,14 @@ pub fn tools() -> Vec<Tool> {
             schema(
                 json!({ "receipt": { "type": "string", "description": "Path to the receipt file." }, "rerun": { "type": "boolean", "description": "Re-run the claims (default true)." }, "depsFrom": { "type": "string", "description": "Directory whose node_modules to link into the clean checkout instead of installing." }, "trustIdentity": { "type": "string", "description": "A Sigstore workflow identity to trust besides qedseal.config.json." } }),
                 &["receipt"],
+            ),
+        ),
+        Tool::new(
+            "qedseal_fetch_receipt",
+            "Fetch a repository's published receipt from its qedseal-receipts branch (owner/repo on GitHub, or a git URL) and verify it: trusted signature and subject digests, plus a clean re-run when rerun=true. Report claims as tier/spec label.",
+            schema(
+                json!({ "repo": { "type": "string", "description": "owner/repo, or a git URL." }, "commit": { "type": "string", "description": "A published commit (7+ hex digits); default latest." }, "rerun": { "type": "boolean", "description": "Re-run the claims in a clean checkout (default false: signature and digests only)." } }),
+                &["repo"],
             ),
         ),
     ]
@@ -224,6 +233,26 @@ impl QedMcp {
                     Path::new(&receipt),
                     &opts,
                 )?)?)
+            }
+            "qedseal_fetch_receipt" => {
+                let repo = arg_str(args, "repo")
+                    .ok_or_else(|| QedError::new(ErrorKind::Usage, "repo is required"))?;
+                let f = fetch_receipt(&repo, arg_str(args, "commit").as_deref())?;
+                let report = verify_receipt(
+                    &f.clone,
+                    &f.receipt,
+                    &VerifyOptions {
+                        rerun: arg_bool(args, "rerun").unwrap_or(false),
+                        ..Default::default()
+                    },
+                );
+                Ok(json!({
+                    "fetched": f,
+                    "verify": match report {
+                        Ok(r) => serde_json::to_value(r)?,
+                        Err(e) => json!({ "error": e }),
+                    },
+                }))
             }
             "qedseal_spec_approve" | "qedseal_approve" => Err(QedError::new(
                 ErrorKind::ApprovalRequiresTty,

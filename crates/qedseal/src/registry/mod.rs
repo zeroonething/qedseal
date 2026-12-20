@@ -2,6 +2,7 @@
 //! them on an orphan branch (`qedseal-receipts`), so anyone can look them up by
 //! owner/repo without a server (docs/receipt-registry.md).
 
+pub mod fetch;
 pub mod index;
 pub mod publish;
 
