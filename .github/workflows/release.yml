@@ -231,7 +231,7 @@ jobs:
               tar -czf "assets/$name.tar.gz" -C "$d" qedseal
             fi
           done
-          (cd assets && sha256sum * > SHA256SUMS)
+          (cd assets && sha256sum -- * > SHA256SUMS)
           cat assets/SHA256SUMS
       - name: Notes
         id: notes
@@ -259,6 +259,21 @@ jobs:
           prerelease: ${{ needs.plan.outputs.prerelease }}
           make_latest: ${{ steps.notes.outputs.latest }}
           files: assets/*
+      # `uses: zeroonething/qedseal@v0` follows the latest 0.x release.
+      - name: Move the major tag
+        if: steps.notes.outputs.latest == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ needs.plan.outputs.ref }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          major="v${VERSION%%.*}"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$REF" -F force=true > /dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$REF" > /dev/null
+          fi
+          echo "$major now points at $REF"
 
   thank:
     needs: [plan, release, npm, crate]
