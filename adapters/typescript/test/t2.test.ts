@@ -3,12 +3,12 @@
 // Each project gets a symlink to the repo root's node_modules, which holds
 // fast-check, tsx, @stryker-mutator/core and @qedseal/typescript (workspace).
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 import { runT2 } from "../src/t2.js";
 import type { FunctionRef, RunSettings, SpecRef, StepResult } from "../src/types.js";
 
@@ -144,11 +144,6 @@ function expectClean(dir: string): void {
   expect(readdirSync(dir).sort()).toEqual(["node_modules", "package.json", "src", "tsconfig.json"]);
   expect(readdirSync(path.join(dir, "src")).sort()).toEqual(["x.qed.ts", "x.ts"]);
 }
-
-beforeAll(() => {
-  const built = spawnSync("npm", ["run", "build"], { cwd: pkgDir, encoding: "utf8" });
-  if (built.status !== 0) throw new Error(`build failed:\n${built.stdout}\n${built.stderr}`);
-});
 
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
