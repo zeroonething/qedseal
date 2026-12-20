@@ -8,17 +8,18 @@ It needs Python 3.11 or newer.
 ## Install
 
 ```sh
-pip install qedseal "qedseal-python[all]"
+pip install qedseal-cli "qedseal-python[all]"
 qedseal init --agents-md      # in your own terminal, once
 ```
 
-`qedseal` is the CLI as a native binary, so you don't need Node or Rust.
+`qedseal-cli` installs the `qedseal` command as a native binary, so you don't
+need Node or Rust. (PyPI didn't allow the plain name `qedseal`.)
 `qedseal-python[all]` brings the adapter plus mypy, pytest, Hypothesis, mutmut
 and CrossHair. Install them into the environment your project runs in.
 
-- With uv, `uv add --dev qedseal "qedseal-python[all]"`. `qedseal init` sees
+- With uv, `uv add --dev qedseal-cli "qedseal-python[all]"`. `qedseal init` sees
   `uv.lock` and runs the adapter through `uv run`.
-- With Poetry, `poetry add --group dev qedseal "qedseal-python[all]"`.
+- With Poetry, `poetry add --group dev qedseal-cli "qedseal-python[all]"`.
   `qedseal init` sees `poetry.lock` and uses `poetry run`.
 - With plain pip, activate your virtualenv first. `qedseal init` uses the
   `python3` on PATH.

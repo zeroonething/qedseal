@@ -4,6 +4,14 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-20
+
+The pip install that 0.3.0 promised. PyPI refused the name `qedseal` as too similar to an existing project, so 0.3.0 reached npm, crates.io and GitHub but not PyPI.
+
+### Changed
+
+- The CLI's PyPI package is `qedseal-cli`. `pip install qedseal-cli "qedseal-python[all]"` gives you the `qedseal` command and the Python adapter with no Node. Nothing changed in the CLI or the adapters.
+
 ## [0.3.0] - 2026-12-20
 
 QEDseal now checks Python. Python developers get the same loop as TypeScript, installed with pip and no Node, plus a first tier above T2, an opt-in CrossHair check that covers every path.
@@ -14,7 +22,7 @@ QEDseal now checks Python. Python developers get the same loop as TypeScript, in
 - Python specs. A `*.qed.py` file beside the module declares properties with `spec = define_spec(...)` and `@spec.property("function", **strategies)` on annotated functions whose body asserts. `qedseal spec draft` writes a Python draft that fails until real properties replace it, and approval works as for TypeScript.
 - T4 for Python. A function whose approved spec lists it in `define_spec(t4=[...])` gets a CrossHair check of its properties after T2 passed. It is accepted only when CrossHair explored every path, refused with the counterexample when it found one, and could-not-tell when it ran out of time or met something it can't model. Adapter protocol v0 gains the optional `t4` method, and adapters without it keep working.
 - The core reads Python. Changed-function scope (`def`, `async def`, decorated functions, `Class.method`), spec discovery and weakening detection all handle `.py` files. Python weakening rules cover deleted or loosened `assert`, `self.assert*` and `pytest.raises`, removed or skipped tests (`@pytest.mark.skip`, `skipif`, `xfail`, `unittest.skip`, `pytestmark`, `pytest.skip()`, `self.skipTest()`), new `Any`, `# type: ignore`, `# noqa` and `# pylint: disable`, removed or changed properties, lower `num_runs` or `max_examples`, and a dropped T4 opt-in.
-- `pip install qedseal` installs the CLI as a native binary from platform wheels for Linux (x64, arm64), macOS (arm64, x64) and Windows (x64).
+- Platform wheels of the CLI for PyPI, for Linux (x64, arm64), macOS (arm64, x64) and Windows (x64). They reached PyPI in 0.3.1, as `qedseal-cli`.
 - `qedseal init` picks the Python adapter for Python projects and runs it through `uv run` or `poetry run` when the project locks its environment with them. `qedseal init --adapter typescript|python` chooses explicitly.
 - The GitHub Action installs `qedseal-python` of its own version for Python projects.
 - `qedseal verify --deps-from` links a `.venv` as well as `node_modules`.
