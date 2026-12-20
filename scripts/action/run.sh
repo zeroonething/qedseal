@@ -62,10 +62,13 @@ else
 fi
 
 # Report.
+# Run from the repository root so the re-check command shows the receipt's
+# path in the repository, not the runner's checkout path.
 report_target=()
-[[ -n "$receipt" ]] && report_target=("$(git rev-parse --show-toplevel)/$receipt")
-if ! qedseal report "${report_target[@]}" --format json --out "$out_dir/report.json" >/dev/null ||
-  ! qedseal report "${report_target[@]}" --format markdown --out "$out_dir/comment.md" >/dev/null; then
+[[ -n "$receipt" ]] && report_target=("$receipt")
+top=$(git rev-parse --show-toplevel)
+if ! (cd "$top" && qedseal report "${report_target[@]}" --format json --out "$out_dir/report.json" >/dev/null) ||
+  ! (cd "$top" && qedseal report "${report_target[@]}" --format markdown --out "$out_dir/comment.md" >/dev/null); then
   output fail true
   output fail-reason "qedseal report failed; see the log"
   exit 0
