@@ -61,6 +61,23 @@ else
   echo "::endgroup::"
 fi
 
+# Publishing (default-branch pushes only).
+read -r pub pub_note <<<"$(should_publish "${INPUT_PUBLISH:-false}" "${GITHUB_EVENT_NAME:-}" "${GITHUB_REF:-}" "${DEFAULT_BRANCH:-}" "$receipt")"
+published_url=""
+if [[ "$pub" == yes ]]; then
+  echo "::group::publish the receipt to qedseal-receipts"
+  if (cd "$(git rev-parse --show-toplevel)" && bash "$GITHUB_ACTION_PATH/scripts/action/publish.sh" "$receipt"); then
+    published_url=$(viewer_url "$GITHUB_REPOSITORY" "$(jq -r .commit "$out_dir/receipt-report.json")")
+    notes+=("Published to the \`qedseal-receipts\` branch: [open it on the hosted viewer]($published_url).")
+  else
+    notes+=("Not published: pushing to the \`qedseal-receipts\` branch failed; see the job log. The job needs \`permissions: contents: write\`.")
+  fi
+  echo "::endgroup::"
+elif [[ "${INPUT_PUBLISH:-false}" == true ]]; then
+  notes+=("Not published: $pub_note.")
+fi
+output published-url "$published_url"
+
 # Report.
 # Run from the repository root so the re-check command shows the receipt's
 # path in the repository, not the runner's checkout path.

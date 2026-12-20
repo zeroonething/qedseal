@@ -243,3 +243,50 @@ fn cli_publish_prints_json_with_the_next_step() {
     assert_eq!(v["path"], format!("receipts/{c1}.json"));
     assert_eq!(v["next"], "git push origin qedseal-receipts");
 }
+
+#[test]
+fn github_remotes_give_hosted_links_for_published_receipts() {
+    use qedseal::registry::{github_slug, published_link, viewer_url};
+    assert_eq!(
+        github_slug("https://github.com/a/b.git").as_deref(),
+        Some("a/b")
+    );
+    assert_eq!(
+        github_slug("git@github.com:a/b.git").as_deref(),
+        Some("a/b")
+    );
+    assert_eq!(github_slug("https://gitlab.com/a/b.git"), None);
+    assert_eq!(
+        viewer_url("a/b", Some("c")),
+        "https://zeroonething.github.io/qedseal/#/a/b/c"
+    );
+    let repo = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let d = repo.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    let c0 = commit(d, "export function one() { return 0; }\n");
+    let c1 = commit(d, "export function one() { return 1; }\n");
+    git(
+        d,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/shop.git",
+        ],
+    );
+    assert_eq!(published_link(d, &c1), None, "not published yet");
+    let r = receipt(
+        d,
+        out.path(),
+        &c0,
+        &c1,
+        "2026-12-20T10:00:00Z",
+        Verdict::Accepted,
+    );
+    publish_receipt(d, &r, RECEIPTS_BRANCH).unwrap();
+    assert_eq!(
+        published_link(d, &c1).as_deref(),
+        Some(format!("https://zeroonething.github.io/qedseal/#/acme/shop/{c1}").as_str())
+    );
+}

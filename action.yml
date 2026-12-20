@@ -24,6 +24,9 @@ inputs:
   comment:
     description: Post or update one QEDseal comment on the pull request.
     default: "true"
+  publish:
+    description: Publish the signed receipt to the repository's qedseal-receipts branch (pushes to the default branch only; needs contents - write). Anyone can then open it on the hosted viewer or re-check it with qedseal verify --repo.
+    default: "false"
   version:
     description: qedseal version to install (and qedseal-python, for Python projects). Default - the version of this action; built or installed from the action's source when that version is not published.
     default: ""
@@ -41,6 +44,9 @@ outputs:
   badge-url:
     description: shields.io URL of the verdict badge.
     value: ${{ steps.run.outputs.badge-url }}
+  published-url:
+    description: Hosted viewer link of the published receipt (empty when not published).
+    value: ${{ steps.run.outputs.published-url }}
 
 runs:
   using: composite
@@ -67,6 +73,8 @@ runs:
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_SIGNING: ${{ inputs.signing }}
         INPUT_RECEIPT_KEY: ${{ inputs.receipt-key }}
+        INPUT_PUBLISH: ${{ inputs.publish }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         REPO_PRIVATE: ${{ github.event.repository.private }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action/run.sh"

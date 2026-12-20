@@ -39,6 +39,15 @@ check sigstore "$(resolve_signing sigstore true true false)" "explicit sigstore"
 check local "$(resolve_signing local false true false)" "explicit local"
 check skip "$(resolve_signing bogus false true false)" "unknown mode is reported"
 
+# should_publish <publish> <event> <ref> <default branch> <receipt>
+check yes "$(should_publish true push refs/heads/main main r.json)" "publish on a push to the default branch"
+check no "$(should_publish false push refs/heads/main main r.json)" "publish off by default"
+check no "$(should_publish true pull_request refs/pull/7/merge main r.json)" "never from pull requests"
+check no "$(should_publish true pull_request_target refs/heads/main main r.json)" "never from pull_request_target"
+check no "$(should_publish true push refs/heads/feature main r.json)" "never from other branches"
+check no "$(should_publish true push refs/heads/main main '')" "nothing to publish without a receipt"
+check "https://zeroonething.github.io/qedseal/#/a/b/abc" "$(viewer_url a/b abc)" "viewer link"
+
 if ((failures)); then
   echo "$failures check(s) failed"
   exit 1
