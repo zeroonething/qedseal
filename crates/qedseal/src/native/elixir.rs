@@ -3,7 +3,7 @@
 //! properties run with the run's seed (`mix test --seed`) on the property's
 //! own lines.
 
-use super::{Cx, Run, Toolchain, short_name, step, sv, tool_step};
+use super::{Cx, Ran, Run, Toolchain, short_name, step, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::NativeSpec;
@@ -21,6 +21,23 @@ fn mix(args: &[&str]) -> Run {
     r.argv.extend(args.iter().map(|s| s.to_string()));
     r.env = vec![("MIX_ENV".into(), "test".into())];
     r
+}
+
+/// How many properties and tests ExUnit ran: `Result: 3 passed`, or before
+/// Elixir 1.20 `3 properties, 2 tests, 0 failures, 2 excluded`.
+fn passed(out: &str) -> usize {
+    let first = |re: &str| {
+        regex::Regex::new(re)
+            .expect("regex")
+            .captures(out)
+            .and_then(|c| c[1].parse::<usize>().ok())
+    };
+    if let Some(n) = first(r"Result: (\d+) passed") {
+        return n;
+    }
+    let ran = first(r"(\d+) propert(?:y|ies),").unwrap_or(0) + first(r"(\d+) tests?,").unwrap_or(0);
+    ran.saturating_sub(first(r"(\d+) excluded").unwrap_or(0))
+        .saturating_sub(first(r"(\d+) skipped").unwrap_or(0))
 }
 
 impl Toolchain for Elixir {
@@ -127,14 +144,30 @@ impl Toolchain for Elixir {
             }
         }
         let seed = (cx.settings.seed % 1_000_000).to_string();
+        let want = locations.len();
         let mut args = vec!["test".to_string()];
         args.extend(locations);
         args.extend(["--seed".to_string(), seed]);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        Ok(mix(&refs))
+        let mut run = mix(&refs);
+        run.ran = Ran::Count(passed, want);
+        Ok(run)
     }
 
     fn install_hint(&self) -> &'static str {
         "Install Elixir and Erlang/OTP, then mix deps.get (StreamData as a test dependency)"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::passed;
+
+    #[test]
+    fn executed_counts() {
+        assert_eq!(passed("Result: 3 passed (3 properties)"), 3);
+        assert_eq!(passed("3 properties, 0 failures"), 3);
+        assert_eq!(passed("3 properties, 2 tests, 0 failures, 4 excluded"), 1);
+        assert_eq!(passed("nothing here"), 0);
     }
 }

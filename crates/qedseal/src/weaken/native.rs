@@ -132,6 +132,11 @@ fn table(lang: Lang) -> Table {
         },
         Lang::C | Lang::Cpp => Table {
             strong: &[
+                r"\bTEST_ASSERT_\w*(EQUAL|WITHIN|GREATER|LESS)\w*\s*\(",
+                r"\bck_assert_\w+\s*\(",
+                r"\bBOOST_(CHECK|REQUIRE|TEST)(_EQUAL|_NE|_CLOSE|_THROW)?\s*\(",
+                r"\bassert\s*\(.*(==|!=|<|>)",
+                r"(?i)\b\w*(expect|assert|check)\w*_(eq|equals?|ne|streq)\w*\s*\(",
                 r"\b(EXPECT|ASSERT)_(EQ|NE|LT|LE|GT|GE|STREQ|STRNE|DOUBLE_EQ|FLOAT_EQ|NEAR|THROW|THAT)\b",
                 r"\bREQUIRE\s*\(.*(==|!=|<|>)",
                 r"\bCHECK\s*\(.*(==|!=|<|>)",
@@ -155,6 +160,7 @@ fn table(lang: Lang) -> Table {
         },
         Lang::Scala => Table {
             strong: &[
+                r"\b(assertEquals|assertNotEquals|assertNoDiff|interceptMessage)\b",
                 r"\bassert\s*\(.*(==|!=|<=|>=|<|>)",
                 r"\bassertResult\b",
                 r"\bassertThrows\b",
@@ -232,10 +238,206 @@ fn compile(patterns: &[&str]) -> Vec<Regex> {
 }
 
 /// A test unit: a test function or a test-DSL call.
-struct Unit<'t> {
+struct Unit {
     key: String,
-    node: Node<'t>,
+    start: usize,
+    end: usize,
+    line: u32,
     skip: Option<String>,
+}
+
+/// The source with every comment blanked out (same length, same lines), so a
+/// commented-out test or assertion does not count as one.
+fn without_comments(root: Node<'_>, src: &str) -> String {
+    let mut spans = Vec::new();
+    walk(root, |n| {
+        if n.kind().contains("comment") {
+            spans.push(n.byte_range());
+        }
+    });
+    let mut out = String::with_capacity(src.len());
+    let mut at = 0;
+    for span in spans {
+        if span.start < at {
+            continue;
+        }
+        out.push_str(&src[at..span.start]);
+        for c in src[span.clone()].chars() {
+            if c == '\n' {
+                out.push(c);
+            } else {
+                out.extend(std::iter::repeat_n(' ', c.len_utf8()));
+            }
+        }
+        at = span.end;
+    }
+    out.push_str(&src[at..]);
+    out
+}
+
+/// The byte after the bracket that closes the one at `open`.
+fn closing(src: &str, open: usize) -> Option<usize> {
+    let b = src.as_bytes();
+    let (o, c) = match b.get(open)? {
+        b'(' => (b'(', b')'),
+        b'{' => (b'{', b'}'),
+        _ => return None,
+    };
+    let (mut depth, mut i) = (0usize, open);
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            x if x == o => depth += 1,
+            x if x == c => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// C and C++ tests written with macros (GoogleTest, Catch2, Boost, Criterion),
+/// found in the text because their bodies do not always parse as functions.
+fn macro_tests(code: &str) -> Vec<Unit> {
+    let head = Regex::new(
+        r"(?m)^[ \t]*(TEST|TEST_F|TEST_P|TYPED_TEST|TYPED_TEST_P|TEST_CASE|TEST_CASE_METHOD|SCENARIO|BOOST_AUTO_TEST_CASE|Test)[ \t]*\(",
+    )
+    .expect("regex");
+    let catch_skip = Regex::new(r"(?m)^\s*SKIP\s*\(").expect("regex");
+    let mut out = Vec::new();
+    for m in head.find_iter(code) {
+        let open = m.end() - 1;
+        let Some(args_end) = closing(code, open) else {
+            continue;
+        };
+        let brace = args_end + (code[args_end..].len() - code[args_end..].trim_start().len());
+        if code.as_bytes().get(brace) != Some(&b'{') {
+            continue;
+        }
+        let Some(end) = closing(code, brace) else {
+            continue;
+        };
+        let args = collapse(&code[open + 1..args_end - 1]);
+        let body = &code[brace..end];
+        let skip = if args.contains("DISABLED_") {
+            Some("DISABLED_")
+        } else if args.contains("[.") {
+            Some("a hidden tag")
+        } else if body.contains("GTEST_SKIP") {
+            Some("GTEST_SKIP")
+        } else {
+            catch_skip.is_match(body).then_some("SKIP")
+        };
+        // The name alone, so hiding or disabling a test is not a rename.
+        let key = match args.find('"') {
+            Some(q) => args[q + 1..].split('"').next().unwrap_or("").to_string(),
+            None => args.replace("DISABLED_", ""),
+        };
+        out.push(Unit {
+            key,
+            start: m.start(),
+            end,
+            line: code[..m.end()].matches('\n').count() as u32 + 1,
+            skip: skip.map(String::from),
+        });
+    }
+    out
+}
+
+/// A skip that comes from around the test: a disabled class, a skipped group,
+/// a module tag, or a preprocessor block that is never compiled.
+fn container_skip(lang: Lang, node: Node<'_>, src: &str) -> Option<String> {
+    if lang == Lang::Elixir
+        && let Some(m) = Regex::new(r"@moduletag\s+(:skip\b|skip:)")
+            .expect("regex")
+            .find(src)
+    {
+        return Some(m.as_str().to_string());
+    }
+    let describe_tag = Regex::new(r"@describetag\s+(:skip\b|skip:)").expect("regex");
+    let mut cur = node.parent();
+    while let Some(p) = cur {
+        cur = p.parent();
+        let t = text(p, src);
+        if p.kind().starts_with("preproc_if") {
+            let first = t.lines().next().unwrap_or("").trim();
+            if matches!(first, "#if 0" | "#if false" | "#if FALSE") {
+                return Some(first.to_string());
+            }
+            continue;
+        }
+        let found = match lang {
+            Lang::Java | Lang::Kotlin | Lang::CSharp if p.child_by_field_name("name").is_some() => {
+                has_annotation(&header(p, src), DISABLED)
+            }
+            Lang::Rust if p.kind() == "mod_item" => cfg_gate(&header(p, src)),
+            Lang::Swift if p.child_by_field_name("name").is_some() => header(p, src)
+                .contains(".disabled")
+                .then(|| ".disabled".to_string()),
+            Lang::Ruby if p.kind() == "call" => {
+                let own = t.lines().next().unwrap_or("");
+                match call_name(p, src) {
+                    Some(c @ ("xdescribe" | "xcontext" | "xfeature")) => Some(c.to_string()),
+                    Some("describe" | "context" | "feature")
+                        if own.contains(":skip") || own.contains("skip:") =>
+                    {
+                        Some("skip on the group".to_string())
+                    }
+                    _ if own.contains("RSpec.xdescribe") => Some("xdescribe".to_string()),
+                    _ => None,
+                }
+            }
+            Lang::Dart if t.trim_start().starts_with("group(") => trailing_skip(t),
+            Lang::Php if t.trim_start().starts_with("describe(") => chained_skip(t),
+            Lang::Elixir if t.trim_start().starts_with("describe ") => {
+                describe_tag.find(t).map(|m| m.as_str().to_string())
+            }
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// JUnit, NUnit and MSTest annotations that keep a test or class from running.
+const DISABLED: &[&str] = &["Disabled\\w*", "Ignore", "Enabled(?:If|On|For)\\w*"];
+
+/// A `#[cfg(...)]` other than `cfg(test)`: the tests under it may never compile.
+fn cfg_gate(header: &str) -> Option<String> {
+    Regex::new(r"#\[cfg\(([^\]]*)\)\]")
+        .expect("regex")
+        .captures_iter(header)
+        .map(|c| c[1].trim().to_string())
+        .find(|c| c != "test")
+        .map(|c| format!("#[cfg({c})]"))
+}
+
+/// Dart's `skip:` argument after a test's or group's closure.
+fn trailing_skip(t: &str) -> Option<String> {
+    Regex::new(r"\}\s*,[^{}]*\bskip\s*:\s*(true|['\x22])[^{}]*\)\s*;?\s*$")
+        .expect("regex")
+        .is_match(t)
+        .then(|| "skip:".to_string())
+}
+
+/// Pest's `->skip()` or `->todo()` chained on a test or group.
+fn chained_skip(t: &str) -> Option<String> {
+    Regex::new(r"->\s*(skip\w*|todo)\s*\([^{}]*\)[^{}]*;?\s*$")
+        .expect("regex")
+        .captures(t)
+        .map(|c| format!("->{}()", &c[1]))
 }
 
 /// The source text from a node's start to its name (annotations, attributes
@@ -268,8 +470,8 @@ fn header(node: Node<'_>, src: &str) -> String {
 
 fn has_annotation(header: &str, names: &[&str]) -> Option<String> {
     names.iter().find_map(|n| {
-        let re = Regex::new(&format!(r"[@\[,(]\s*(\w+\.)*{n}\b")).ok()?;
-        re.is_match(header).then(|| (*n).to_string())
+        let re = Regex::new(&format!(r"[@\[,(]\s*(?:\w+\.)*({n})\b")).ok()?;
+        re.captures(header).map(|c| c[1].to_string())
     })
 }
 
@@ -300,8 +502,11 @@ fn call_name<'s>(node: Node<'_>, src: &'s str) -> Option<&'s str> {
     (matches!(f.kind(), "identifier" | "simple_identifier")).then(|| text(f, src))
 }
 
-fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
+fn units(lang: Lang, root: Node<'_>, src: &str, code: &str) -> Vec<Unit> {
     let mut out = Vec::new();
+    if matches!(lang, Lang::C | Lang::Cpp) {
+        out = macro_tests(code);
+    }
     walk(root, |n| {
         let kind = n.kind();
         let name = n
@@ -322,8 +527,9 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
             (Lang::Rust, "function_item") => {
                 let h = header(n, src);
                 has_annotation(&format!("[{h}"), &["test", "tokio::test", "rstest"]).map(|_| {
-                    let skip =
-                        has_annotation(&format!("[{h}"), &["ignore"]).map(|_| "#[ignore]".into());
+                    let skip = has_annotation(&format!("[{h}"), &["ignore"])
+                        .map(|_| "#[ignore]".to_string())
+                        .or_else(|| cfg_gate(&h));
                     (name, skip)
                 })
             }
@@ -341,12 +547,7 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                         "TestTemplate",
                     ],
                 )
-                .map(|_| {
-                    (
-                        name,
-                        has_annotation(&h, &["Disabled", "Ignore"]).map(|a| format!("@{a}")),
-                    )
-                })
+                .map(|_| (name, has_annotation(&h, DISABLED).map(|a| format!("@{a}"))))
             }
             (Lang::CSharp, "method_declaration") => {
                 let h = header(n, src);
@@ -380,10 +581,19 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                     (name, skip)
                 })
             }
-            (Lang::Ruby, "method") if name.starts_with("test_") => {
-                let skip = Regex::new(r"^\s*(skip|pending)\b")
+            (Lang::Php, "expression_statement") => {
+                Regex::new(r#"^\s*(?:it|test)\s*\(\s*(?:'([^']*)'|"([^"]*)")"#)
                     .unwrap()
-                    .is_match(body.lines().nth(1).unwrap_or(""))
+                    .captures(body)
+                    .map(|c| {
+                        let title = c.get(1).or(c.get(2)).map_or("", |m| m.as_str());
+                        (title.to_string(), chained_skip(body))
+                    })
+            }
+            (Lang::Ruby, "method") if name.starts_with("test_") => {
+                let skip = Regex::new(r"(?m)^\s*(skip|pending)\b")
+                    .unwrap()
+                    .is_match(body)
                     .then(|| "skip".to_string());
                 Some((name, skip))
             }
@@ -394,31 +604,42 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                 ) => {
                     let skip = c.starts_with('x')
                         || c == "pending"
-                        || body.contains(":skip")
-                        || body.contains("skip:");
+                        || body
+                            .lines()
+                            .next()
+                            .is_some_and(|l| l.contains(":skip") || l.contains("skip:"))
+                        || Regex::new(r"(?m)^\s*(skip|pending)\b")
+                            .unwrap()
+                            .is_match(body);
                     first_string(n, src).map(|t| (t, skip.then(|| c.to_string())))
                 }
                 _ => None,
             },
+            // Plain test programs: any function that asserts something.
             (Lang::C | Lang::Cpp, "function_definition") => {
                 let head = body.split('{').next().unwrap_or("");
-                Regex::new(r"^\s*(TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO)\s*\(([^)]*)\)")
+                Regex::new(r"(\w+)\s*\([^()]*\)\s*$")
                     .unwrap()
-                    .captures(head)
-                    .map(|c| {
-                        let args = c[2].trim().to_string();
-                        let skip = (args.contains("DISABLED_") || body.contains("GTEST_SKIP"))
-                            .then(|| {
-                                if args.contains("DISABLED_") {
-                                    "DISABLED_"
-                                } else {
-                                    "GTEST_SKIP"
-                                }
-                                .to_string()
-                            });
-                        (args, skip)
-                    })
+                    .captures(head.trim_end())
+                    .map(|c| c[1].to_string())
+                    .filter(|_| !assertions(lang, &code[n.byte_range()], start_line(n)).is_empty())
+                    .map(|f| (f, None))
             }
+            // FlatSpec and WordSpec: `"clamp" should "stay in range" in { ... }`.
+            (Lang::Scala, "infix_expression") => Regex::new(r"^([^{]*?)\s(in|ignore)\s*\{")
+                .unwrap()
+                .captures(body)
+                .map(|c| {
+                    let skip = (&c[2] == "ignore")
+                        .then(|| "ignore".to_string())
+                        .or_else(|| {
+                            Regex::new(r"(?m)^\s*(pending|cancel\()")
+                                .unwrap()
+                                .is_match(body)
+                                .then(|| "pending".to_string())
+                        });
+                    (collapse(&c[1]), skip)
+                }),
             (Lang::Scala, "call_expression") => {
                 // `test("name") { body }`: an outer call whose function is `test("name")`.
                 let inner = n.named_child(0).filter(|c| c.kind() == "call_expression");
@@ -443,21 +664,19 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                 Regex::new(r#"^\s*(test|testWidgets|testGoldens)\s*\(\s*['"]([^'"]*)['"]"#)
                     .unwrap()
                     .captures(body)
-                    .map(|c| {
-                        let skip = Regex::new(r"\bskip\s*:\s*(true|['\x22])")
-                            .unwrap()
-                            .is_match(body)
-                            .then(|| "skip:".to_string());
-                        (c[2].to_string(), skip)
-                    })
+                    .map(|c| (c[2].to_string(), trailing_skip(body)))
             }
             (Lang::Elixir, "call") => match call_name(n, src) {
                 Some("test" | "property") => first_string(n, src).map(|t| {
-                    let skip = n
-                        .prev_named_sibling()
-                        .map(|p| text(p, src))
-                        .filter(|p| p.contains("@tag :skip") || p.contains("@tag skip: true"))
-                        .map(|_| "@tag :skip".to_string());
+                    let mut skip = None;
+                    let mut prev = n.prev_named_sibling();
+                    while let Some(p) = prev.filter(|p| text(*p, src).starts_with("@tag")) {
+                        let tag = text(p, src);
+                        if tag.contains(":skip") || tag.contains("skip:") {
+                            skip = Some(collapse(tag));
+                        }
+                        prev = p.prev_named_sibling();
+                    }
                     (t, skip)
                 }),
                 _ => None,
@@ -465,33 +684,45 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
             _ => None,
         };
         if let Some((key, skip)) = unit {
-            out.push(Unit { key, node: n, skip });
+            let span = n.byte_range();
+            let inside_macro = out
+                .iter()
+                .any(|u: &Unit| u.start <= span.start && span.end <= u.end);
+            if !inside_macro {
+                out.push(Unit {
+                    key,
+                    start: span.start,
+                    end: span.end,
+                    line: start_line(n),
+                    skip: skip.or_else(|| container_skip(lang, n, src)),
+                });
+            }
         }
     });
-    // Nested matches (a call inside another test) keep only the outermost.
-    let spans: Vec<(usize, usize)> = out
-        .iter()
-        .map(|u| (u.node.start_byte(), u.node.end_byte()))
-        .collect();
+    if matches!(lang, Lang::C | Lang::Cpp) {
+        for u in out.iter_mut().filter(|u| u.skip.is_none()) {
+            u.skip = root
+                .descendant_for_byte_range(u.start, u.start + 1)
+                .and_then(|n| container_skip(lang, n, src));
+        }
+    }
+    // A match inside another test belongs to the outer one.
+    let spans: Vec<(usize, usize)> = out.iter().map(|u| (u.start, u.end)).collect();
     out.into_iter()
         .filter(|u| {
-            !spans.iter().any(|&(a, b)| {
-                (a, b) != (u.node.start_byte(), u.node.end_byte())
-                    && a <= u.node.start_byte()
-                    && u.node.end_byte() <= b
-            })
+            !spans
+                .iter()
+                .any(|&(a, b)| (a, b) != (u.start, u.end) && a <= u.start && u.end <= b)
         })
         .collect()
 }
 
 /// Assertions in a test, in source order, classified by the language table.
-fn assertions(lang: Lang, node: Node<'_>, src: &str) -> Vec<Assertion> {
+fn assertions(lang: Lang, code: &str, base_line: u32) -> Vec<Assertion> {
     let t = table(lang);
     let (strong, weak) = (compile(t.strong), compile(t.weak));
-    let base_line = start_line(node);
     let mut out = Vec::new();
-    for (i, line) in text(node, src).lines().enumerate() {
-        let code = strip_comment(lang, line);
+    for (i, code) in code.lines().enumerate() {
         let mut hits: Vec<(usize, usize, &'static str, String)> = Vec::new();
         for (res, strength) in [(&strong, "strong"), (&weak, "weak")] {
             for re in res {
@@ -519,18 +750,12 @@ fn assertions(lang: Lang, node: Node<'_>, src: &str) -> Vec<Assertion> {
     out
 }
 
-fn strip_comment(lang: Lang, line: &str) -> &str {
-    let c = lang.comment();
-    match line.find(c) {
-        Some(i) if !line[..i].contains('"') => &line[..i],
-        _ => line,
-    }
-}
-
 pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> {
     let tree = syntax::parse(source, path)?;
     let root = tree.root_node();
     let lines: Vec<&str> = source.lines().collect();
+    let code = without_comments(root, source);
+    let code_lines: Vec<&str> = code.lines().collect();
     let mut facts = Facts::default();
     let spec = syntax::is_spec_file(path);
     if spec {
@@ -563,7 +788,11 @@ pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> 
             for t in &s.t5 {
                 facts.properties.push(Property {
                     key: format!("t5:{}", t.function),
-                    value: t.requires.clone().unwrap_or_default(),
+                    value: format!(
+                        "args={:?} requires={}",
+                        t.args,
+                        t.requires.clone().unwrap_or_default()
+                    ),
                     line: t.line,
                 });
             }
@@ -587,7 +816,7 @@ pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> 
         let scan_tests = syntax::is_test_file(path) || lang == Lang::Rust;
         if scan_tests {
             let mut seen: std::collections::HashMap<String, usize> = Default::default();
-            for u in units(lang, root, source) {
+            for u in units(lang, root, source, &code) {
                 let n = seen.entry(u.key.clone()).or_insert(0);
                 *n += 1;
                 let key = if *n > 1 {
@@ -597,16 +826,26 @@ pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> 
                 };
                 facts.tests.push(TestCase {
                     key,
-                    line: start_line(u.node),
+                    line: u.line,
                     skip: u.skip,
-                    assertions: assertions(lang, u.node, source),
+                    assertions: assertions(lang, &code[u.start..u.end], u.line),
+                });
+            }
+        }
+    }
+    if lang == Lang::Go && syntax::is_test_file(path) {
+        for (i, line) in lines.iter().enumerate() {
+            if line.starts_with("//go:build ") || line.starts_with("// +build ") {
+                facts.gates.push(Occurrence {
+                    line: i as u32 + 1,
+                    line_text: line.trim().to_string(),
+                    snippet: line.trim().to_string(),
                 });
             }
         }
     }
     let t = table(lang);
     let (suppress, escape) = (compile(t.suppress), compile(t.escape));
-    let comment = lang.comment();
     for (i, line) in lines.iter().enumerate() {
         let occ = |snippet: &str| Occurrence {
             line: i as u32 + 1,
@@ -619,11 +858,7 @@ pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> 
             }
         }
         // Type escapes are code, not comments.
-        let trimmed = line.trim_start();
-        if trimmed.starts_with(comment) || trimmed.starts_with("/*") || trimmed.starts_with('*') {
-            continue;
-        }
-        let code = strip_comment(lang, line);
+        let code = code_lines.get(i).copied().unwrap_or_default();
         for re in &escape {
             for m in re.find_iter(code) {
                 facts.casts.push(occ(m.as_str()));

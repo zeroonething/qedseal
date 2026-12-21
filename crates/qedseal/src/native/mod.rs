@@ -73,6 +73,23 @@ impl Cx {
     }
 }
 
+/// How a properties run proves that it checked what it was asked to. An exit
+/// code of 0 is not enough: a filter that matches no test, or shipped code
+/// that calls `exit(0)`, also ends with 0.
+#[derive(Debug, Clone, Default)]
+pub enum Ran {
+    /// Nothing beyond the exit code (the project's own tests, tools).
+    #[default]
+    Exit,
+    /// The harness prints this line, unique to the run, after its last check.
+    Marker(String),
+    /// The runner reports how many tests ran; at least this many must have.
+    Count(fn(&str) -> usize, usize),
+    /// The runner reports the tests that passed by name; every group (one per
+    /// approved property) must have one.
+    Names(fn(&Path, &str) -> Vec<String>, Vec<Vec<String>>),
+}
+
 /// A command to run in a workspace, with the environment it needs.
 #[derive(Debug, Clone)]
 pub struct Run {
@@ -80,6 +97,7 @@ pub struct Run {
     /// Working directory, relative to the workspace root.
     pub cwd: String,
     pub env: Vec<(String, String)>,
+    pub ran: Ran,
 }
 
 impl Run {
@@ -88,6 +106,33 @@ impl Run {
             argv: argv.iter().map(|s| s.to_string()).collect(),
             cwd: ".".into(),
             env: Vec::new(),
+            ran: Ran::Exit,
+        }
+    }
+
+    /// Why a run that exited 0 in `ws` did not check everything, if so.
+    pub fn incomplete(&self, ws: &Path, r: &ExecResult) -> Option<String> {
+        let out = format!("{}\n{}", r.stdout, r.stderr);
+        match &self.ran {
+            Ran::Exit => None,
+            Ran::Marker(m) => (!out.lines().any(|l| l.trim_end().ends_with(m.as_str()))).then(|| {
+                "ended before every input was checked (the code under test may have exited the process)"
+                    .to_string()
+            }),
+            Ran::Count(count, want) => {
+                let n = count(&out);
+                (n < *want).then(|| format!("ran {n} of {want} property tests"))
+            }
+            Ran::Names(names, groups) => {
+                let passed = names(ws, &out);
+                let missing: Vec<String> = groups
+                    .iter()
+                    .filter(|g| !g.iter().any(|n| passed.contains(n)))
+                    .map(|g| g.join(" or "))
+                    .collect();
+                (!missing.is_empty())
+                    .then(|| format!("did not run {}", missing.join(", ")))
+            }
         }
     }
 
@@ -96,6 +141,7 @@ impl Run {
             argv,
             cwd: ".".into(),
             env: Vec::new(),
+            ran: Ran::Exit,
         }
     }
 
@@ -157,6 +203,13 @@ pub trait Toolchain: Sync {
     /// (the spec is a test class the runner finds), so mutation testing runs
     /// it alone instead of both.
     fn tests_cover_spec(&self) -> bool {
+        false
+    }
+
+    /// Whether the build tool may compare timestamps by the second (Make does
+    /// on macOS). Two mutants within one second would then share a build, so
+    /// mutation testing waits for the clock between them.
+    fn coarse_timestamps(&self) -> bool {
         false
     }
 
@@ -239,7 +292,7 @@ fn missing_patterns(lang: Lang) -> &'static [&'static str] {
             "no required module provides package",
             "missing go.sum entry",
             "cannot find module providing package",
-            "dial tcp",
+            "proxy.golang.org",
         ],
         Lang::Rust => &[
             "no matching package named",
@@ -439,6 +492,86 @@ pub fn runs_for(cx: &Cx, spec: &NativeSpec) -> u32 {
 /// Inputs for a T5 differential test: the config's run count.
 pub fn runs_for_t5(cx: &Cx) -> u32 {
     cx.settings.num_runs.max(1)
+}
+
+/// Functions a spec defines inside each block, by scoping name
+/// (`PricingQed.WithinRange`), with their source text.
+pub fn block_functions(
+    spec_src: &str,
+    spec_file: &str,
+    blocks: &[&crate::spec::native::Block],
+) -> Vec<Vec<crate::scope::FoundFunction>> {
+    let found = crate::scope::functions_in(spec_src, spec_file).unwrap_or_default();
+    blocks
+        .iter()
+        .map(|b| {
+            found
+                .iter()
+                .filter(|f| f.start_line > b.line && f.start_line <= b.end_line)
+                .cloned()
+                .collect()
+        })
+        .collect()
+}
+
+/// Run a checker that takes one file at a time over every file, as one step.
+pub fn each_file_step(
+    cx: &Cx,
+    tc: &dyn Toolchain,
+    id: &str,
+    argv: &[&str],
+    files: &[String],
+) -> StepResult {
+    let what = argv.join(" ");
+    if files.is_empty() {
+        return step(
+            Tier::T0,
+            id,
+            Verdict::Skipped,
+            format!("no files for `{what}`"),
+        );
+    }
+    let started = std::time::Instant::now();
+    let mut verdict = Verdict::Accepted;
+    let mut summary = format!("`{what}` passed on {} files", files.len());
+    for f in files {
+        let left = cx.timeout().saturating_sub(started.elapsed());
+        if left.is_zero() {
+            verdict = Verdict::CouldNotTell;
+            summary = format!("`{what}` did not reach every file in time");
+            break;
+        }
+        let mut run = Run::new(argv);
+        run.argv.push(f.clone());
+        let r = run.exec(&cx.root, left);
+        match run_verdict(tc.lang(), &r) {
+            Verdict::Accepted => continue,
+            Verdict::Refused => {
+                verdict = Verdict::Refused;
+                summary = format!("`{what} {f}` failed:\n{}", output_tail(&r, 6));
+            }
+            v => {
+                verdict = v;
+                summary = format!(
+                    "`{what} {f}` {}",
+                    unfinished(tc, &r, cx.settings.step_timeout_ms)
+                );
+            }
+        }
+        break;
+    }
+    let mut s = step(Tier::T0, id, verdict, summary);
+    s.duration_ms = Some(started.elapsed().as_millis() as u64);
+    s.command = Some(RunCommand {
+        argv: argv
+            .iter()
+            .map(|a| a.to_string())
+            .chain(["<each file>".into()])
+            .collect(),
+        cwd: ".".into(),
+        timeout_ms: cx.settings.step_timeout_ms,
+    });
+    s
 }
 
 /// Source text shortened for a one-line description.

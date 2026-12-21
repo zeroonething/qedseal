@@ -344,6 +344,13 @@ enum Outcome {
     Unviable,
 }
 
+/// A property harness that ended with 0 before its last check.
+fn early_exit(run: &Run, ws: &Path, r: &crate::core::exec::ExecResult) -> bool {
+    r.exit_code == Some(0)
+        && matches!(run.ran, super::Ran::Marker(_))
+        && run.incomplete(ws, r).is_some()
+}
+
 /// The mutation step for `function`: mutants of its lines, checked by the
 /// approved properties (`properties`) and the project's tests, in `ws`.
 pub fn run(
@@ -425,7 +432,7 @@ pub fn run(
     };
     for run in checks.iter() {
         let r = run.exec(ws, budget);
-        if r.exit_code != Some(0) {
+        if r.exit_code != Some(0) || early_exit(run, ws, &r) {
             return result(
                 Verdict::CouldNotTell,
                 format!(
@@ -447,6 +454,9 @@ pub fn run(
             ran_out = true;
             break;
         }
+        if tc.coarse_timestamps() {
+            std::thread::sleep(Duration::from_millis(1100));
+        }
         let limit = per_mutant.min(left);
         if std::fs::write(&file, apply(&original, &m)).is_err() {
             ran_out = true;
@@ -467,6 +477,12 @@ pub fn run(
                 if r.timed_out {
                     return Outcome::TimedOut;
                 }
+                if matches!(r.exit_code, Some(126 | 127)) {
+                    return Outcome::Unviable;
+                }
+                if early_exit(run, ws, &r) {
+                    return Outcome::Killed;
+                }
                 if r.exit_code != Some(0) {
                     let out = format!("{}\n{}", r.stdout, r.stderr);
                     return if tc.compile_error(&out) {
@@ -478,6 +494,12 @@ pub fn run(
             }
             Outcome::Survived
         })();
+        // Cut off by the step's budget, not by the mutant's own limit: that
+        // says nothing about the mutant.
+        if matches!(outcome, Outcome::TimedOut) && limit < per_mutant {
+            ran_out = true;
+            break;
+        }
         outcomes.push((m, outcome));
     }
     let _ = std::fs::write(&file, &original);

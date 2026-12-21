@@ -3,7 +3,7 @@
 //! Swift Testing suite placed beside the spec in the workspace copy.
 
 use super::runner::{self, render, shown};
-use super::{Cx, Run, Toolchain, step, sv, tool_step};
+use super::{Cx, Ran, Run, Toolchain, step, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::NativeSpec;
@@ -116,19 +116,17 @@ impl Toolchain for Swift {
                 ));
             }
         }
+        let done = runner::done_line();
         let harness = format!(
-            "import Testing\n\n@Suite struct QedsealProperties {{\n    final class Passed {{ var counts = [Int: Int]() }}\n\n    private func qedCheck(_ passed: Passed, _ k: Int, _ i: Int, _ a: String, _ r: Bool?) -> Bool {{\n        guard let r = r else {{ return true }}\n        if !r {{\n            print(\"QEDPROP\\t\\(k)\\t\\(i)\\tFAIL\\t\\(a)\")\n            Issue.record(\"property \\(k) failed on input (\\(a))\")\n            return false\n        }}\n        passed.counts[k, default: 0] += 1\n        return true\n    }}\n\n    @Test func qedsealProperties() {{\n        let passed = Passed()\n{body}        for k in 0..<{n} where passed.counts[k, default: 0] == 0 {{\n            print(\"QEDPROP\\t\\(k)\\tVACUOUS\")\n            Issue.record(\"property \\(k) never ran\")\n        }}\n    }}\n}}\n",
+            "import Testing\n\n@Suite struct QedsealProperties {{\n    final class Passed {{ var counts = [Int: Int]() }}\n\n    private func qedCheck(_ passed: Passed, _ k: Int, _ i: Int, _ a: String, _ r: Bool?) -> Bool {{\n        guard let r = r else {{ return true }}\n        if !r {{\n            print(\"QEDPROP\\t\\(k)\\t\\(i)\\tFAIL\\t\\(a)\")\n            Issue.record(\"property \\(k) failed on input (\\(a))\")\n            return false\n        }}\n        passed.counts[k, default: 0] += 1\n        return true\n    }}\n\n    @Test func qedsealProperties() {{\n        let passed = Passed()\n{body}        for k in 0..<{n} where passed.counts[k, default: 0] == 0 {{\n            print(\"QEDPROP\\t\\(k)\\tVACUOUS\")\n            Issue.record(\"property \\(k) never ran\")\n        }}\n        print(\"{done}\")\n    }}\n}}\n",
             n = props.len()
         );
         let dir = spec_file.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
         std::fs::write(ws.join(dir).join("QedsealProperties.swift"), harness)
             .map_err(|e| e.to_string())?;
-        Ok(Run::new(&[
-            "swift",
-            "test",
-            "--filter",
-            "QedsealProperties",
-        ]))
+        let mut run = Run::new(&["swift", "test", "--filter", "QedsealProperties"]);
+        run.ran = Ran::Marker(done);
+        Ok(run)
     }
 
     fn install_hint(&self) -> &'static str {

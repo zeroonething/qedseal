@@ -84,5 +84,5 @@ purpose. Replace it with real properties, then a human approves it with
 ## Limits
 
 - Dafny's C++ backend has no unbounded integers, so there is no T5.
-- The runner compiles the function's own file. Functions that need other translation units can't be checked by it yet.
+- The runner compiles the function's own file and links the static libraries your build makes. If a function needs code that is only in an executable, the properties are could-not-tell.
 - The build commands use `sh`, so on Windows run QEDseal from Git Bash or WSL.

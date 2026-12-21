@@ -88,6 +88,14 @@ pub fn shown(args: &[Arg]) -> String {
         .join(", ")
 }
 
+/// The line a harness prints after its last check, unique to this run, so
+/// shipped code that ends the process early cannot pass for a finished run.
+pub fn done_line() -> String {
+    let mut b = [0u8; 16];
+    let _ = getrandom::fill(&mut b);
+    format!("QEDPROP-DONE {}", hex::encode(b))
+}
+
 /// A failure line for the summary: the property's name and the input.
 pub fn describe(output: &str, names: &[String]) -> Option<String> {
     for line in output.lines() {

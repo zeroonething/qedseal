@@ -3,7 +3,7 @@
 //! the spec in the workspace copy.
 
 use super::runner::{self, render, shown};
-use super::{Cx, Run, Toolchain, sv, tool_step};
+use super::{Cx, Ran, Run, Toolchain, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier};
 use crate::spec::native::NativeSpec;
@@ -101,8 +101,9 @@ impl Toolchain for Dart {
             }
         }
         let (dir, name) = spec_file.rsplit_once('/').unwrap_or(("", spec_file));
+        let done = runner::done_line();
         let harness = format!(
-            "import 'package:test/test.dart';\nimport '{name}' as qed;\n\nvoid main() {{\n  test('qedseal properties', () {{\n    final passed = <int, int>{{}};\n    void check(int k, int i, String a, bool? Function() f) {{\n      bool? r;\n      try {{\n        r = f();\n      }} catch (e) {{\n        print('QEDPROP\\t$k\\t$i\\tFAIL\\t$a: $e');\n        fail('property $k threw on input ($a)');\n      }}\n      if (r == null) return;\n      if (!r) {{\n        print('QEDPROP\\t$k\\t$i\\tFAIL\\t$a');\n        fail('property $k failed on input ($a)');\n      }}\n      passed[k] = (passed[k] ?? 0) + 1;\n    }}\n{body}    for (var k = 0; k < {n}; k++) {{\n      if ((passed[k] ?? 0) == 0) {{\n        print('QEDPROP\\t$k\\tVACUOUS');\n        fail('property $k never ran');\n      }}\n    }}\n  }});\n}}\n",
+            "import 'package:test/test.dart';\nimport '{name}' as qed;\n\nvoid main() {{\n  test('qedseal properties', () {{\n    final passed = <int, int>{{}};\n    void check(int k, int i, String a, bool? Function() f) {{\n      bool? r;\n      try {{\n        r = f();\n      }} catch (e) {{\n        print('QEDPROP\\t$k\\t$i\\tFAIL\\t$a: $e');\n        fail('property $k threw on input ($a)');\n      }}\n      if (r == null) return;\n      if (!r) {{\n        print('QEDPROP\\t$k\\t$i\\tFAIL\\t$a');\n        fail('property $k failed on input ($a)');\n      }}\n      passed[k] = (passed[k] ?? 0) + 1;\n    }}\n{body}    for (var k = 0; k < {n}; k++) {{\n      if ((passed[k] ?? 0) == 0) {{\n        print('QEDPROP\\t$k\\tVACUOUS');\n        fail('property $k never ran');\n      }}\n    }}\n    print('{done}');\n  }});\n}}\n",
             n = props.len()
         );
         let rel = if dir.is_empty() {
@@ -111,11 +112,9 @@ impl Toolchain for Dart {
             format!("{dir}/qedseal_props_test.dart")
         };
         std::fs::write(ws.join(&rel), harness).map_err(|e| e.to_string())?;
-        if flutter(ws) {
-            Ok(Run::argv(sv(&["flutter", "test", &rel])))
-        } else {
-            Ok(Run::argv(sv(&["dart", "test", &rel])))
-        }
+        let mut run = Run::argv(sv(&[tool(ws), "test", &rel]));
+        run.ran = Ran::Marker(done);
+        Ok(run)
     }
 
     fn install_hint(&self) -> &'static str {

@@ -2,7 +2,7 @@
 //! Psalm when configured, PHPUnit or Pest, and QEDseal's own property runner.
 
 use super::runner::{self, render, shown};
-use super::{Cx, Run, Toolchain, step, sv, tool_step};
+use super::{Cx, Ran, Run, Toolchain, step, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::NativeSpec;
@@ -25,7 +25,7 @@ fn php_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
             ) {
                 php_files(root, &p, out);
             }
-        } else if name.ends_with(".php") && out.len() < 500 {
+        } else if name.ends_with(".php") {
             out.push(p.strip_prefix(root).unwrap_or(&p).display().to_string());
         }
     }
@@ -75,14 +75,13 @@ impl Toolchain for Php {
         let mut files = Vec::new();
         php_files(&cx.root, &cx.root, &mut files);
         files.sort();
-        let mut out = Vec::new();
-        if files.is_empty() {
-            out.push(step(Tier::T0, "syntax", Verdict::Skipped, "no PHP files"));
-        } else {
-            let mut argv = sv(&["php", "-l"]);
-            argv.extend(files);
-            out.push(tool_step(cx, self, Tier::T0, "syntax", &Run::argv(argv)));
-        }
+        let mut out = vec![super::each_file_step(
+            cx,
+            self,
+            "syntax",
+            &["php", "-l"],
+            &files,
+        )];
         let has = |f: &str| cx.has(f);
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
@@ -172,13 +171,16 @@ impl Toolchain for Php {
         } else {
             ""
         };
+        let done = runner::done_line();
         let harness = format!(
-            "<?php\n{autoload}require __DIR__ . '/{spec_file}';\n$qed_pass = [];\nfunction qed_check(int $k, int $i, string $a, $r): void {{\n    global $qed_pass;\n    if ($r === null) {{ return; }}\n    if ($r !== true) {{ echo \"QEDPROP\\t$k\\t$i\\tFAIL\\t$a\\n\"; exit(1); }}\n    $qed_pass[$k] = ($qed_pass[$k] ?? 0) + 1;\n}}\n{body}for ($k = 0; $k < {}; $k++) {{ if (($qed_pass[$k] ?? 0) === 0) {{ echo \"QEDPROP\\t$k\\tVACUOUS\\n\"; exit(1); }} }}\n",
+            "<?php\n{autoload}require __DIR__ . '/{spec_file}';\n$qed_pass = [];\nfunction qed_check(int $k, int $i, string $a, $r): void {{\n    global $qed_pass;\n    if ($r === null) {{ return; }}\n    if ($r !== true) {{ echo \"QEDPROP\\t$k\\t$i\\tFAIL\\t$a\\n\"; exit(1); }}\n    $qed_pass[$k] = ($qed_pass[$k] ?? 0) + 1;\n}}\n{body}for ($k = 0; $k < {}; $k++) {{ if (($qed_pass[$k] ?? 0) === 0) {{ echo \"QEDPROP\\t$k\\tVACUOUS\\n\"; exit(1); }} }}\necho \"{done}\\n\";\n",
             props.len()
         );
         let path: PathBuf = ws.join(".qedseal-props.php");
         std::fs::write(&path, harness).map_err(|e| e.to_string())?;
-        Ok(Run::new(&["php", ".qedseal-props.php"]))
+        let mut run = Run::new(&["php", ".qedseal-props.php"]);
+        run.ran = Ran::Marker(done);
+        Ok(run)
     }
 
     fn install_hint(&self) -> &'static str {

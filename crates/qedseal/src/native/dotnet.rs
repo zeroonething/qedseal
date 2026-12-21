@@ -8,7 +8,7 @@
 //! adds it); QEDseal compiles it into the test project of its working copy.
 
 use super::inputs::{Arg, HarnessRun, SplitMix, cases};
-use super::{Cx, Model, Run, Toolchain, runs_for_t5, short_name, step, sv, tool_step};
+use super::{Cx, Model, Ran, Run, Toolchain, runs_for_t5, short_name, step, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::{NativeSpec, T5};
@@ -132,6 +132,12 @@ fn namespace_of(source: &str) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// Tests the console logger reports as passed, by full name.
+fn passed(_ws: &Path, out: &str) -> Vec<String> {
+    let re = Regex::new(r"(?m)^\s*Passed\s+([\w.+]+)").expect("regex");
+    re.captures_iter(out).map(|c| c[1].to_string()).collect()
+}
+
 impl Toolchain for DotNet {
     fn lang(&self) -> Lang {
         Lang::CSharp
@@ -200,42 +206,39 @@ impl Toolchain for DotNet {
             "no test project (a .csproj referencing Microsoft.NET.Test.Sdk) to run the spec in",
         )?;
         let short = short_name(&function.name);
-        let method = Regex::new(r"\b(?:bool|void|Property|Task)\s+(\w+)\s*\(").expect("regex");
-        let methods: Vec<String> = spec
-            .properties_of(short)
-            .flat_map(|b| {
-                method
-                    .captures_iter(&b.text)
-                    .map(|c| c[1].to_string())
-                    .collect::<Vec<_>>()
+        let blocks: Vec<_> = spec.properties_of(short).collect();
+        let text = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
+        let ns = namespace_of(&text)
+            .map(|n| format!("{n}."))
+            .unwrap_or_default();
+        // The [Property] methods of each block, by full name.
+        let head = Regex::new(r"\[\s*Property\b").expect("regex");
+        let groups: Vec<Vec<String>> = super::block_functions(&text, spec_file, &blocks)
+            .into_iter()
+            .map(|fs| {
+                fs.into_iter()
+                    .filter(|f| head.is_match(&f.text))
+                    .map(|f| format!("{ns}{}", f.name))
+                    .collect()
             })
             .collect();
-        if methods.is_empty() {
+        if groups.iter().any(Vec::is_empty) {
             return Err(format!(
-                "the properties of {} in {spec_file} declare no [Property] method",
+                "a property of {} in {spec_file} declares no [Property] method",
                 function.name
             ));
         }
         let path = ws.join(spec_file);
-        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
         std::fs::write(
             &path,
             pin_properties(&text, cx.settings.seed, super::runs_for(cx, spec)),
         )
         .map_err(|e| e.to_string())?;
         include(&project, &[path])?;
-        let stem = spec_file.rsplit('/').next().unwrap_or(spec_file);
-        let stem = stem.strip_suffix(".qed.cs").unwrap_or(stem);
-        let class = Regex::new(r"\bclass\s+(\w+)")
-            .ok()
-            .and_then(|r| r.captures(&text).map(|c| c[1].to_string()))
-            .unwrap_or_else(|| format!("{stem}Qed"));
-        let ns = namespace_of(&text)
-            .map(|n| format!("{n}."))
-            .unwrap_or_default();
-        let filter = methods
+        let filter = groups
             .iter()
-            .map(|m| format!("FullyQualifiedName={ns}{class}.{m}"))
+            .flatten()
+            .map(|m| format!("FullyQualifiedName={m}"))
             .collect::<Vec<_>>()
             .join("|");
         let proj = project
@@ -243,9 +246,19 @@ impl Toolchain for DotNet {
             .unwrap_or(&project)
             .display()
             .to_string();
-        Ok(dotnet(&[
-            "test", &proj, "-nologo", "-v", "q", "--filter", &filter,
-        ]))
+        let mut run = dotnet(&[
+            "test",
+            &proj,
+            "-nologo",
+            "-v",
+            "q",
+            "--logger",
+            "console;verbosity=normal",
+            "--filter",
+            &filter,
+        ]);
+        run.ran = Ran::Names(passed, groups);
+        Ok(run)
     }
 
     fn differential(

@@ -60,6 +60,13 @@ method name, `clamp` for `Pricing.clamp`.
 place, which fails on purpose until someone writes real properties. A human
 approves the file with `qedseal spec approve <file>`.
 
+## What counts as a pass
+
+An exit code of 0 is not enough. QEDseal checks that every approved property
+really ran, by name or by count from the test runner's own report, or by a line
+its own runner prints after the last input. A filter that matches nothing, or
+code that calls `exit(0)` halfway, is could-not-tell.
+
 ## Mutation testing
 
 For the built-in languages, QEDseal mutates only the function's own lines.

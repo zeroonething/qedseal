@@ -2,10 +2,9 @@
 //! configured, RSpec or Minitest, and QEDseal's own property runner.
 
 use super::runner::{self, render, shown};
-use super::{Cx, Run, Toolchain, step, sv, tool_step};
-use crate::core::exec::tool_verdict;
+use super::{Cx, Ran, Run, Toolchain, step, sv, tool_step};
 use crate::core::syntax::Lang;
-use crate::core::types::{FunctionRef, RunCommand, StepResult, Tier, Verdict};
+use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::NativeSpec;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -36,7 +35,7 @@ fn ruby_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
             ) {
                 ruby_files(root, &p, out);
             }
-        } else if name.ends_with(".rb") && out.len() < 1000 {
+        } else if name.ends_with(".rb") {
             out.push(p.strip_prefix(root).unwrap_or(&p).display().to_string());
         }
     }
@@ -73,51 +72,13 @@ impl Toolchain for Ruby {
         let mut files = Vec::new();
         ruby_files(&cx.root, &cx.root, &mut files);
         files.sort();
-        // `ruby -wc` checks one file per run; run each, report once.
-        let started = std::time::Instant::now();
-        let mut failed: Option<(String, String)> = None;
-        let mut could_not = None;
-        for f in &files {
-            let r = Run::new(&["ruby", "-wc", f]).exec(&cx.root, cx.timeout());
-            match tool_verdict(&r) {
-                Verdict::Accepted => {}
-                Verdict::Refused => {
-                    failed = Some((f.clone(), super::output_tail(&r, 6)));
-                    break;
-                }
-                _ => {
-                    could_not = Some(r.spawn_error.unwrap_or_else(|| "timed out".into()));
-                    break;
-                }
-            }
-        }
-        let mut syntax = match (failed, could_not) {
-            (Some((f, out)), _) => step(
-                Tier::T0,
-                "syntax",
-                Verdict::Refused,
-                format!("`ruby -wc {f}` failed:\n{out}"),
-            ),
-            (None, Some(e)) => step(
-                Tier::T0,
-                "syntax",
-                Verdict::CouldNotTell,
-                format!("ruby could not run: {e}. {}", self.install_hint()),
-            ),
-            (None, None) => step(
-                Tier::T0,
-                "syntax",
-                Verdict::Accepted,
-                format!("`ruby -wc` passed on {} files", files.len()),
-            ),
-        };
-        syntax.duration_ms = Some(started.elapsed().as_millis() as u64);
-        syntax.command = Some(RunCommand {
-            argv: sv(&["ruby", "-wc", "<each .rb file>"]),
-            cwd: ".".into(),
-            timeout_ms: cx.settings.step_timeout_ms,
-        });
-        let mut out = vec![syntax];
+        let mut out = vec![super::each_file_step(
+            cx,
+            self,
+            "syntax",
+            &["ruby", "-wc"],
+            &files,
+        )];
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if cx.has(".rubocop.yml") {
@@ -223,12 +184,15 @@ impl Toolchain for Ruby {
                 ));
             }
         }
+        let done = runner::done_line();
         let harness = format!(
-            "$LOAD_PATH.unshift File.expand_path(\"lib\", __dir__)\nrequire_relative \"{spec_file}\"\n$qed_pass = Hash.new(0)\ndef qed_check(k, i, a, r)\n  return if r.nil?\n  unless r == true\n    puts \"QEDPROP\\t#{{k}}\\t#{{i}}\\tFAIL\\t#{{a}}\"\n    exit 1\n  end\n  $qed_pass[k] += 1\nend\n{body}{}.times do |k|\n  if $qed_pass[k].zero?\n    puts \"QEDPROP\\t#{{k}}\\tVACUOUS\"\n    exit 1\n  end\nend\n",
+            "$LOAD_PATH.unshift File.expand_path(\"lib\", __dir__)\nrequire_relative \"{spec_file}\"\n$qed_pass = Hash.new(0)\ndef qed_check(k, i, a, r)\n  return if r.nil?\n  unless r == true\n    puts \"QEDPROP\\t#{{k}}\\t#{{i}}\\tFAIL\\t#{{a}}\"\n    exit 1\n  end\n  $qed_pass[k] += 1\nend\n{body}{}.times do |k|\n  if $qed_pass[k].zero?\n    puts \"QEDPROP\\t#{{k}}\\tVACUOUS\"\n    exit 1\n  end\nend\nputs \"{done}\"\n",
             props.len()
         );
         std::fs::write(ws.join(".qedseal-props.rb"), harness).map_err(|e| e.to_string())?;
-        Ok(bundled(ws, &["ruby", ".qedseal-props.rb"]))
+        let mut run = bundled(ws, &["ruby", ".qedseal-props.rb"]);
+        run.ran = Ran::Marker(done);
+        Ok(run)
     }
 
     fn install_hint(&self) -> &'static str {

@@ -3,7 +3,7 @@
 //! against Dafny's Go translation.
 
 use super::inputs::{Arg, HarnessRun, cases};
-use super::{Cx, Model, Run, Toolchain, runs_for_t5, sv, tool_step};
+use super::{Cx, Model, Ran, Run, Toolchain, runs_for_t5, sv, tool_step};
 use crate::core::syntax::{self, Lang};
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::{ArgType, NativeSpec, T5};
@@ -28,15 +28,23 @@ fn package_dir(file: &str) -> String {
     }
 }
 
-/// Test function names declared in a spec's property blocks for `function`.
-pub fn test_names<'a>(spec: &'a NativeSpec, function: &'a str) -> Vec<String> {
+fn names_in(text: &str) -> Vec<String> {
     let re = Regex::new(r"func\s+(Test\w+)\s*\(").expect("regex");
+    re.captures_iter(text).map(|c| c[1].to_string()).collect()
+}
+
+/// Test function names declared in a spec's property blocks for `function`.
+fn test_names(spec: &NativeSpec, function: &str) -> Vec<String> {
     spec.properties_of(function)
-        .flat_map(|b| {
-            re.captures_iter(&b.text)
-                .map(|c| c[1].to_string())
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|b| names_in(&b.text))
+        .collect()
+}
+
+/// Top-level tests `go test -v` reports as passed.
+fn passed(_ws: &Path, out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.strip_prefix("--- PASS: ")?.split(' ').next())
+        .map(String::from)
         .collect()
 }
 
@@ -132,9 +140,14 @@ impl Toolchain for Go {
                 function.name
             ));
         }
-        Ok(Run::argv(vec![
+        let groups = spec
+            .properties_of(super::short_name(&function.name))
+            .map(|b| names_in(&b.text))
+            .collect();
+        let mut run = Run::argv(vec![
             "go".into(),
             "test".into(),
+            "-v".into(),
             "-count=1".into(),
             "-run".into(),
             format!("^({})$", names.join("|")),
@@ -142,7 +155,9 @@ impl Toolchain for Go {
             "-args".into(),
             format!("-rapid.seed={}", cx.settings.seed),
             format!("-rapid.checks={}", super::runs_for(cx, spec)),
-        ]))
+        ]);
+        run.ran = Ran::Names(passed, groups);
+        Ok(run)
     }
 
     fn differential(

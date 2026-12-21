@@ -188,7 +188,7 @@ fn c_scala_swift_dart_elixir_rules() {
         "tests/clamp_test.cpp",
         cpp,
         &cpp.replace("Works", "DISABLED_Works"),
-        TestRemoved,
+        TestSkipped,
     );
     has(
         "tests/clamp_test.cpp",
@@ -275,5 +275,194 @@ fn native_spec_rules() {
             .unwrap()
             .iter()
             .any(|f| f.kind == SpecDeleted)
+    );
+}
+
+/// Skips that come from around a test, and test styles the first version of
+/// these rules did not see.
+#[test]
+fn container_skips_and_other_test_styles() {
+    let java = "class PricingTest {\n    @Test\n    void clamps() {\n        assertEquals(2, Pricing.clamp(1, 2, 3));\n    }\n}\n";
+    let p = "src/test/java/shop/PricingTest.java";
+    has(p, java, &format!("@Disabled\n{java}"), TestSkipped);
+    has(
+        p,
+        java,
+        &format!("@EnabledIfSystemProperty(named = \"x\", matches = \"y\")\n{java}"),
+        TestSkipped,
+    );
+
+    let cs = "[TestClass]\npublic class PricingTests {\n    [TestMethod]\n    public void Clamps() {\n        Assert.AreEqual(2, Pricing.Clamp(1, 2, 3));\n    }\n}\n";
+    has(
+        "tests/Shop.Tests/PricingTests.cs",
+        cs,
+        &format!("[Ignore]\n{cs}"),
+        TestSkipped,
+    );
+
+    let rb = "RSpec.describe 'clamp' do\n  describe 'range' do\n    it 'clamps' do\n      expect(clamp(1, 2, 3)).to eq(2)\n    end\n  end\nend\n";
+    clean("spec/pricing_spec.rb", rb, rb);
+    has(
+        "spec/pricing_spec.rb",
+        rb,
+        &rb.replace("  describe 'range'", "  xdescribe 'range'"),
+        TestSkipped,
+    );
+    has(
+        "spec/pricing_spec.rb",
+        rb,
+        &rb.replace("      expect", "      skip 'later'\n      expect"),
+        TestSkipped,
+    );
+
+    let ex = "defmodule PricingTest do\n  use ExUnit.Case\n\n  test \"clamps\" do\n    assert Pricing.clamp(1, 2, 3) == 2\n  end\nend\n";
+    has(
+        "test/pricing_test.exs",
+        ex,
+        &ex.replace(
+            "  use ExUnit.Case\n",
+            "  use ExUnit.Case\n  @moduletag :skip\n",
+        ),
+        TestSkipped,
+    );
+    has(
+        "test/pricing_test.exs",
+        ex,
+        &ex.replace(
+            "  test \"clamps\"",
+            "  @tag :skip\n  @tag :slow\n  test \"clamps\"",
+        ),
+        TestSkipped,
+    );
+
+    let da = "void main() {\n  group('pricing', () {\n    test('clamps', () {\n      expect(clamp(1, 2, 3), equals(2));\n    });\n  });\n}\n";
+    clean("test/pricing_test.dart", da, da);
+    has(
+        "test/pricing_test.dart",
+        da,
+        &da.replace("  });\n}\n", "  }, skip: true);\n}\n"),
+        TestSkipped,
+    );
+
+    let go =
+        "package p\n\nfunc TestClamp(t *testing.T) {\n\trequire.Equal(t, 2, Clamp(1, 2, 3))\n}\n";
+    has(
+        "p/c_test.go",
+        go,
+        &format!("//go:build never\n\n{go}"),
+        TestSkipped,
+    );
+    let short = go.replace(
+        "{\n\trequire",
+        "{\n\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n\trequire",
+    );
+    has(
+        "p/c_test.go",
+        &short,
+        &short.replace("\trequire.Equal(t, 2, Clamp(1, 2, 3))\n", ""),
+        AssertionRemoved,
+    );
+
+    let rs = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(super::clamp(1, 2, 3), 2);\n    }\n}\n";
+    has(
+        "src/pricing.rs",
+        rs,
+        &rs.replace("#[cfg(test)]", "#[cfg(all(test, feature = \"never\"))]"),
+        TestSkipped,
+    );
+    has(
+        "src/pricing.rs",
+        rs,
+        &rs.replace(
+            "        assert_eq!(super::clamp(1, 2, 3), 2);\n",
+            "        /* assert_eq!(super::clamp(1, 2, 3), 2); */\n",
+        ),
+        AssertionRemoved,
+    );
+
+    let pest = "<?php\n\nit('clamps', function () {\n    expect(clamp(1, 2, 3))->toBe(2);\n});\n";
+    clean("tests/PricingTest.php", pest, pest);
+    has("tests/PricingTest.php", pest, "<?php\n", TestRemoved);
+    has(
+        "tests/PricingTest.php",
+        pest,
+        &pest.replace("});", "})->skip();"),
+        TestSkipped,
+    );
+
+    let catch = "#include <catch2/catch_test_macros.hpp>\n\nTEST_CASE(\"clamps\", \"[pricing]\") {\n    REQUIRE(clamp(1, 2, 3) == 2);\n}\n";
+    clean("tests/clamp_test.cpp", catch, catch);
+    has(
+        "tests/clamp_test.cpp",
+        catch,
+        "#include <catch2/catch_test_macros.hpp>\n",
+        TestRemoved,
+    );
+    has(
+        "tests/clamp_test.cpp",
+        catch,
+        &catch.replace("[pricing]", "[.pricing]"),
+        TestSkipped,
+    );
+    has(
+        "tests/clamp_test.cpp",
+        catch,
+        &catch
+            .replace("TEST_CASE", "/* TEST_CASE")
+            .replace("}\n", "} */\n"),
+        TestRemoved,
+    );
+    has(
+        "tests/clamp_test.cpp",
+        catch,
+        &catch
+            .replace("TEST_CASE", "#if 0\nTEST_CASE")
+            .replace("}\n", "}\n#endif\n"),
+        TestSkipped,
+    );
+
+    let c = "#include <assert.h>\n\nint main(void) {\n    expect_eq(clamp(1, 2, 3), 2);\n    assert(clamp(5, 2, 3) == 3);\n    return 0;\n}\n";
+    clean("tests/clamp_test.c", c, c);
+    has(
+        "tests/clamp_test.c",
+        c,
+        &c.replace("    assert(clamp(5, 2, 3) == 3);\n", ""),
+        AssertionRemoved,
+    );
+
+    let munit = "class PricingSuite extends munit.FunSuite {\n  test(\"clamps\") {\n    assertEquals(Pricing.clamp(1, 2, 3), 2)\n  }\n}\n";
+    let sp = "src/test/scala/shop/PricingSuite.scala";
+    has(
+        sp,
+        munit,
+        &munit.replace("    assertEquals(Pricing.clamp(1, 2, 3), 2)\n", ""),
+        AssertionRemoved,
+    );
+    let flat = "class PricingSpec extends AnyFlatSpec {\n  \"clamp\" should \"stay in range\" in {\n    assert(Pricing.clamp(1, 2, 3) == 2)\n  }\n}\n";
+    clean(sp, flat, flat);
+    has(
+        sp,
+        flat,
+        "class PricingSpec extends AnyFlatSpec {\n}\n",
+        TestRemoved,
+    );
+    has(
+        sp,
+        flat,
+        &flat.replace("\" in {", "\" ignore {"),
+        TestSkipped,
+    );
+}
+
+#[test]
+fn narrowing_t5_inputs_is_a_weakening() {
+    let spec = "package p\n// qedseal: t5 Clamp args=int(-1000..1000) requires=a0 > 0\n";
+    let p = "p/clamp_qed_test.go";
+    clean(p, spec, spec);
+    has(
+        p,
+        spec,
+        &spec.replace("int(-1000..1000)", "int(0..0)"),
+        PropertyChanged,
     );
 }

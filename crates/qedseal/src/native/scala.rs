@@ -7,7 +7,7 @@
 
 use super::inputs::{Arg, HarnessRun, cases};
 use super::jvm::{model_java_literal, package_of};
-use super::{Cx, Model, Run, Toolchain, runs_for_t5, step, sv, tool_step};
+use super::{Cx, Model, Ran, Run, Toolchain, runs_for_t5, step, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::{NativeSpec, T5};
@@ -28,6 +28,15 @@ fn client(cmd: &str) -> Run {
 
 fn plugins(root: &Path) -> String {
     std::fs::read_to_string(root.join("project/plugins.sbt")).unwrap_or_default()
+}
+
+/// How many properties sbt reports as passed: `Passed: Total 3, ..., Passed 3`.
+fn passed(out: &str) -> usize {
+    regex::Regex::new(r"Passed: Total \d+.*, Passed (\d+)")
+        .expect("regex")
+        .captures_iter(out)
+        .filter_map(|c| c[1].parse::<usize>().ok())
+        .sum()
 }
 
 impl Toolchain for Scala {
@@ -125,17 +134,26 @@ impl Toolchain for Scala {
         _cx: &Cx,
         ws: &Path,
         spec_file: &str,
-        _spec: &NativeSpec,
-        _function: &FunctionRef,
+        spec: &NativeSpec,
+        function: &FunctionRef,
     ) -> Result<Run, String> {
         let text = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
-        let name = spec_file.rsplit('/').next().unwrap_or(spec_file);
-        let object = name.strip_suffix(".scala").unwrap_or(name);
+        let object = regex::Regex::new(r"\bobject\s+(\w+)\s+extends\s+Properties")
+            .expect("regex")
+            .captures(&text)
+            .map(|c| c[1].to_string())
+            .ok_or_else(|| format!("{spec_file} declares no `object ... extends Properties`"))?;
         let fqn = match package_of(&text) {
             Some(p) => format!("{p}.{object}"),
-            None => object.to_string(),
+            None => object,
         };
-        Ok(client(&format!("testOnly {fqn}")))
+        let mut run = client(&format!("testOnly {fqn}"));
+        run.ran = Ran::Count(
+            passed,
+            spec.properties_of(super::short_name(&function.name))
+                .count(),
+        );
+        Ok(run)
     }
 
     fn differential(

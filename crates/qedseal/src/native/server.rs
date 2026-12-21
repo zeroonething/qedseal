@@ -49,6 +49,7 @@ pub fn serve(lang: Lang) -> i32 {
             break;
         }
     }
+    super::workspace::release_cache();
     0
 }
 
@@ -223,7 +224,13 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
     };
     run.env.extend(seed_env(cx.settings.seed, runs));
     let r = run.exec(ws.path(), cx.timeout());
-    let verdict = super::run_verdict(tc.lang(), &r);
+    let mut verdict = super::run_verdict(tc.lang(), &r);
+    let incomplete = (verdict == Verdict::Accepted)
+        .then(|| run.incomplete(ws.path(), &r))
+        .flatten();
+    if incomplete.is_some() {
+        verdict = Verdict::CouldNotTell;
+    }
     let noun = if n == 1 { "property" } else { "properties" };
     let summary = match verdict {
         Verdict::Accepted => format!(
@@ -245,6 +252,11 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
                 ),
             }
         }
+        _ if incomplete.is_some() => format!(
+            "the properties run {}, so it says nothing about {}",
+            incomplete.unwrap_or_default(),
+            function.name
+        ),
         _ => format!(
             "the properties {}",
             super::unfinished(tc, &r, cx.settings.step_timeout_ms)

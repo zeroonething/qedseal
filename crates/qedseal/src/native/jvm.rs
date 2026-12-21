@@ -5,7 +5,7 @@
 //! Dafny's Java translation.
 
 use super::inputs::{Arg, HarnessRun, cases};
-use super::{Cx, Model, Run, Toolchain, runs_for_t5, short_name, step, sv, tool_step};
+use super::{Cx, Model, Ran, Run, Toolchain, runs_for_t5, short_name, step, sv, tool_step};
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, StepResult, Tier, Verdict};
 use crate::spec::native::{NativeSpec, T5};
@@ -78,6 +78,41 @@ pub fn pin_properties(spec: &str, seed: u64, runs: u32) -> String {
         );
         format!("@Property({})", out.join(", "))
     })
+}
+
+/// Tests that ran, by method name, from the JUnit XML reports Surefire and
+/// Gradle write (neither says so on a quiet console).
+fn junit_passed(ws: &Path, _out: &str) -> Vec<String> {
+    fn reports(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() && depth < 12 {
+                reports(&p, depth + 1, out);
+            } else if name.starts_with("TEST-") && name.ends_with(".xml") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    reports(ws, 0, &mut files);
+    let name = Regex::new(r#"^[^>]*?\bname="(\w+)"#).expect("regex");
+    let mut out = Vec::new();
+    for f in files {
+        let xml = std::fs::read_to_string(f).unwrap_or_default();
+        for case in xml.split("<testcase").skip(1) {
+            let own = case.split("</testcase>").next().unwrap_or(case);
+            if !own.contains("<skipped")
+                && let Some(c) = name.captures(case)
+            {
+                out.push(c[1].to_string());
+            }
+        }
+    }
+    out
 }
 
 impl Jvm {
@@ -209,7 +244,9 @@ impl Toolchain for Jvm {
     }
 
     fn compile_error(&self, output: &str) -> bool {
-        output.contains("COMPILATION ERROR")
+        Regex::new(r"(?m)^e: .*\.kts?:").is_ok_and(|re| re.is_match(output))
+            || output.contains("Compilation error")
+            || output.contains("COMPILATION ERROR")
             || output.contains("Compilation failure")
             || output.contains("Compilation failed")
             || output.contains("compileJava FAILED")
@@ -227,36 +264,52 @@ impl Toolchain for Jvm {
         function: &FunctionRef,
     ) -> Result<Run, String> {
         let short = short_name(&function.name);
-        let method = Regex::new(r"(?:\bvoid|\bboolean|\bfun)\s+`?(\w+)`?\s*\(").expect("regex");
-        let methods: Vec<String> = spec
-            .properties_of(short)
-            .flat_map(|b| {
-                method
-                    .captures_iter(&b.text)
-                    .map(|c| c[1].to_string())
-                    .collect::<Vec<_>>()
+        let blocks: Vec<_> = spec.properties_of(short).collect();
+        let text = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
+        // The @Property methods of each block, as `Class.method`.
+        let groups: Vec<Vec<String>> = super::block_functions(&text, spec_file, &blocks)
+            .into_iter()
+            .map(|fs| {
+                fs.into_iter()
+                    .filter(|f| f.text.contains("@Property"))
+                    .map(|f| f.name)
+                    .collect()
             })
             .collect();
-        if methods.is_empty() {
+        if groups.iter().any(Vec::is_empty) {
             return Err(format!(
-                "the properties of {} in {spec_file} declare no @Property method",
+                "a property of {} in {spec_file} declares no @Property method",
                 function.name
             ));
         }
+        let all: Vec<&String> = groups.iter().flatten().collect();
+        let class = all[0]
+            .rsplit_once('.')
+            .map(|(c, _)| c.replace('.', "$"))
+            .unwrap_or_default();
+        let methods: Vec<String> = all
+            .iter()
+            .map(|n| super::short_name(n).to_string())
+            .collect();
         let path = ws.join(spec_file);
-        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
         std::fs::write(
             &path,
             pin_properties(&text, cx.settings.seed, super::runs_for(cx, spec)),
         )
         .map_err(|e| e.to_string())?;
-        let stem = spec_file.rsplit('/').next().unwrap_or(spec_file);
-        let class = stem.rsplit_once('.').map(|(s, _)| s).unwrap_or(stem);
         let fqn = match package_of(&text) {
             Some(p) => format!("{p}.{class}"),
-            None => class.to_string(),
+            None => class,
         };
-        Ok(self.test_run(ws, Some((&fqn, &methods))))
+        let mut run = self.test_run(ws, Some((&fqn, &methods)));
+        run.ran = Ran::Names(
+            junit_passed,
+            groups
+                .iter()
+                .map(|g| g.iter().map(|n| super::short_name(n).to_string()).collect())
+                .collect(),
+        );
+        Ok(run)
     }
 
     fn differential(
@@ -456,6 +509,32 @@ fn differential(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kotlin_compile_errors_are_recognised() {
+        // What Gradle prints with -q.
+        assert!(KOTLIN.compile_error(
+            "e: file:///w/src/main/kotlin/shop/Pricing.kt:3:12 Return type mismatch"
+        ));
+        assert!(KOTLIN.compile_error("> Compilation error. See log for more details"));
+        assert!(!KOTLIN.compile_error("PricingTest > clamps FAILED"));
+    }
+
+    #[test]
+    fn junit_reports_name_what_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let reports = dir.path().join("target/surefire-reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        std::fs::write(
+            reports.join("TEST-shop.PricingQedTest.xml"),
+            r#"<testsuite name="shop.PricingQedTest" tests="2">
+  <testcase name="withinRange" classname="shop.PricingQedTest" time="0.1"/>
+  <testcase name="nearestEnd" classname="shop.PricingQedTest"><skipped/></testcase>
+</testsuite>"#,
+        )
+        .unwrap();
+        assert_eq!(junit_passed(dir.path(), ""), vec!["withinRange"]);
+    }
 
     #[test]
     fn properties_are_pinned() {

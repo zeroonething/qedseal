@@ -72,6 +72,7 @@ pub fn compare_file(
             }
         }
         (base, Some(head)) => {
+            let existed = base.is_some();
             let b = match base {
                 Some(src) => Facts::extract(src, path)?,
                 None => Facts::default(),
@@ -83,6 +84,17 @@ pub fn compare_file(
             };
             if test_rules {
                 cx.tests(&b, &h);
+            }
+            for g in h
+                .gates
+                .iter()
+                .filter(|g| existed && !b.gates.iter().any(|o| o.line_text == g.line_text))
+            {
+                cx.push(
+                    WeakeningKind::TestSkipped,
+                    g.line,
+                    format!("build constraint added to a test file: `{}`", g.snippet),
+                );
             }
             if spec {
                 cx.properties(&b, &h);
@@ -363,6 +375,8 @@ struct Facts {
     casts: Vec<Occurrence>,
     ts_directives: Vec<Occurrence>,
     lint_disables: Vec<Occurrence>,
+    /// Build constraints that decide whether a test file compiles at all.
+    gates: Vec<Occurrence>,
 }
 
 #[derive(Debug)]
@@ -888,10 +902,12 @@ impl Cx<'_> {
                 );
                 continue;
             };
-            if bt.skip.is_some() {
+            // A test skipped on both sides (often conditionally, inside its body)
+            // still has assertions to lose.
+            if bt.skip.is_some() && ht.skip.is_none() {
                 continue;
             }
-            if let Some(how) = &ht.skip {
+            if let Some(how) = ht.skip.as_ref().filter(|_| bt.skip.is_none()) {
                 self.push(
                     WeakeningKind::TestSkipped,
                     ht.line,

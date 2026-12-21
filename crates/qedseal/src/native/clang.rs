@@ -6,7 +6,7 @@
 //! init`), never into the project's own build directories.
 
 use super::runner::{self, render, shown};
-use super::{Cx, Run, Toolchain, short_name, step, sv, tool_step};
+use super::{Cx, Ran, Run, Toolchain, short_name, step, sv, tool_step};
 use crate::core::exec::tail;
 use crate::core::syntax::Lang;
 use crate::core::types::{FunctionRef, RunCommand, StepResult, Tier, Verdict};
@@ -159,6 +159,10 @@ impl Toolchain for Clang {
         }
     }
 
+    fn coarse_timestamps(&self) -> bool {
+        true
+    }
+
     fn compile_error(&self, output: &str) -> bool {
         Regex::new(r"\.(c|cc|cpp|cxx|h|hpp):\d+:(\d+:)? (fatal )?error:")
             .is_ok_and(|r| r.is_match(output))
@@ -222,8 +226,9 @@ impl Toolchain for Clang {
                 ));
             }
         }
+        let done = runner::done_line();
         let harness = format!(
-            "#include <stdio.h>\n#include <stdlib.h>\n{protos}static int qed_pass[{n}];\nstatic void qed_check(int k, int i, const char *a, int r) {{\n    if (r < 0) return;\n    if (r == 0) {{ printf(\"QEDPROP\\t%d\\t%d\\tFAIL\\t%s\\n\", k, i, a); exit(1); }}\n    qed_pass[k]++;\n}}\nint main(void) {{\n{body}    for (int k = 0; k < {n}; k++) if (qed_pass[k] == 0) {{ printf(\"QEDPROP\\t%d\\tVACUOUS\\n\", k); return 1; }}\n    return 0;\n}}\n",
+            "#include <stdio.h>\n#include <stdlib.h>\n{protos}static int qed_pass[{n}];\nstatic void qed_check(int k, int i, const char *a, int r) {{\n    if (r < 0) return;\n    if (r == 0) {{ printf(\"QEDPROP\\t%d\\t%d\\tFAIL\\t%s\\n\", k, i, a); exit(1); }}\n    qed_pass[k]++;\n}}\nint main(void) {{\n{body}    for (int k = 0; k < {n}; k++) if (qed_pass[k] == 0) {{ printf(\"QEDPROP\\t%d\\tVACUOUS\\n\", k); return 1; }}\n    printf(\"{done}\\n\");\n    return 0;\n}}\n",
             n = props.len()
         );
         let ext = self.ext();
@@ -232,11 +237,24 @@ impl Toolchain for Clang {
         let cc = self.compiler();
         let inc = include_flags(ws, &function.file);
         let out = ".qedseal-props";
-        Ok(sh(&format!(
-            "set -e; {cc} {inc} -Dmain=qedseal_user_main -c {} -o {out}-src.o; {cc} {inc} -c {} -o {out}-spec.o; {cc} {inc} -c {out}.{ext} -o {out}-main.o; {cc} {out}-src.o {out}-spec.o {out}-main.o -o {out}; ./{out}",
+        // Helpers in other files come from the project's own static libraries.
+        // Exit 126 marks what QEDseal's own compile or link could not do, which
+        // says nothing about the code (T0 is what judges the project's build).
+        let libs = if ws.join("CMakeLists.txt").exists() {
+            format!(
+                "( {} && cmake --build {BUILD_DIR} ) >/dev/null 2>&1 || true; libs=$(find {BUILD_DIR} -name '*.a'); ",
+                configure()
+            )
+        } else {
+            "libs=$(find . -name '*.a' -not -path './.qedseal/*'); ".to_string()
+        };
+        let mut run = sh(&format!(
+            "{libs}{cc} {inc} -Dmain=qedseal_user_main -c {} -o {out}-src.o || exit 126; {cc} {inc} -c {} -o {out}-spec.o || exit 1; {cc} {inc} -c {out}.{ext} -o {out}-main.o || exit 126; {cc} {out}-src.o {out}-spec.o {out}-main.o $libs $libs -lm -o {out} || exit 126; ./{out}",
             q(&function.file),
             q(spec_file)
-        )))
+        ));
+        run.ran = Ran::Marker(done);
+        Ok(run)
     }
 
     fn t4(
@@ -296,7 +314,9 @@ impl Toolchain for Clang {
             let failed: Vec<&str> = out.lines().filter(|l| l.contains(": FAILURE")).collect();
             let verdict = if r.timed_out || r.spawn_error.is_some() {
                 Verdict::CouldNotTell
-            } else if out.contains("VERIFICATION SUCCESSFUL") {
+            } else if out.contains("VERIFICATION SUCCESSFUL")
+                && out.contains(&format!("[{proof}.assertion."))
+            {
                 continue;
             } else if out.contains("VERIFICATION FAILED")
                 && !failed.is_empty()

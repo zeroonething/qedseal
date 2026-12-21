@@ -74,6 +74,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// One language's fixture and the edits the tests make to it.
+#[derive(Clone, Copy)]
 struct Case {
     id: &'static str,
     /// A program whose presence means the toolchain is installed.
@@ -172,6 +173,11 @@ impl Repo {
 }
 
 fn setup(c: &Case) -> Option<Repo> {
+    setup_with(c, |_| {})
+}
+
+/// [`setup`], with changes to the fixture before its first commit.
+fn setup_with(c: &Case, change: impl FnOnce(&Path)) -> Option<Repo> {
     if std::env::var("QEDSEAL_SKIP_NATIVE").is_ok() && !required(c.id) {
         eprintln!("skipping {}: QEDSEAL_SKIP_NATIVE is set", c.id);
         return None;
@@ -197,6 +203,7 @@ fn setup(c: &Case) -> Option<Repo> {
         format!(".qedseal/cache/\n{}\n", c.ignore),
     )
     .unwrap();
+    change(&root);
     git(&root, &["init", "-q", "-b", "main"]);
     for argv in c.install {
         let out = std::process::Command::new(argv[0])
@@ -303,7 +310,12 @@ fn e2e(c: &Case) {
         assert_eq!(v["verdict"], "accepted", "{v:#}");
         // A signed receipt that re-runs to the same verdicts.
         let (code, r) = repo.json(&["receipt"]);
-        assert_eq!(code, 0, "{r:#}");
+        assert_eq!(
+            code,
+            0,
+            "{r:#}\n{}",
+            git(&repo.root, &["status", "--short"])
+        );
         let receipt = r["path"]
             .as_str()
             .or(r["receipt"].as_str())
@@ -693,4 +705,120 @@ fn ruby_draft_is_refused() {
             "      cents - ((cents * p) / 100)",
         ),
     );
+}
+
+/// Shipped code that ends the process with 0 must not pass for properties
+/// that held.
+#[test]
+fn php_exit_is_never_accepted() {
+    let Some(repo) = setup(&PHP) else { return };
+    repo.edit(
+        PHP.source,
+        "            return $lo;",
+        "            exit(0);",
+    );
+    repo.commit("exit instead of returning");
+    let (code, v) = repo.run();
+    let cl = claim(&v, PHP.function);
+    assert_ne!(step(cl, "properties")["verdict"], "accepted", "{cl:#}");
+    assert_ne!(v["verdict"], "accepted", "{v:#}");
+    assert_ne!(code, 0, "{v:#}");
+}
+
+#[test]
+fn ruby_exit_is_never_accepted() {
+    let Some(repo) = setup(&RUBY) else { return };
+    repo.edit(RUBY.source, "        return lo\n", "        exit(0)\n");
+    repo.commit("exit instead of returning");
+    let (_, v) = repo.run();
+    let cl = claim(&v, RUBY.function);
+    assert_ne!(step(cl, "properties")["verdict"], "accepted", "{cl:#}");
+    assert_ne!(v["verdict"], "accepted", "{v:#}");
+}
+
+/// A crate inside a Cargo workspace: its properties really run there, and a
+/// bug in it is refused.
+#[test]
+fn rust_workspace_member_is_checked() {
+    let member = Case {
+        source: "crates/shop/src/pricing.rs",
+        spec: "crates/shop/src/pricing.qed.rs",
+        model: None,
+        t4: false,
+        ..RUST
+    };
+    let Some(repo) = setup_with(&member, |root| {
+        let to = root.join("crates/shop");
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::rename(root.join("src"), to.join("src")).unwrap();
+        let toml = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        std::fs::write(to.join("Cargo.toml"), toml.replace("[workspace]", "")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/shop\"]\n",
+        )
+        .unwrap();
+        let spec = to.join("src/pricing.qed.rs");
+        let text = std::fs::read_to_string(&spec).unwrap();
+        std::fs::write(
+            &spec,
+            text.replace(" t4=clamp", "")
+                .replace("// qedseal: t5", "// t5"),
+        )
+        .unwrap();
+    }) else {
+        return;
+    };
+    repo.edit(member.source, RUST.refactor.0, RUST.refactor.1);
+    repo.commit("refactor clamp");
+    let (_, v) = repo.run();
+    let cl = claim(&v, "clamp");
+    assert_eq!(step(cl, "properties")["verdict"], "accepted", "{cl:#}");
+    assert_eq!(cl["tier"], "T2", "{cl:#}");
+    git(&repo.root, &["checkout", "-q", "-b", "bug", &repo.base]);
+    repo.edit(member.source, RUST.bug.0, RUST.bug.1);
+    repo.commit("off by one");
+    let (_, v) = repo.run();
+    let cl = claim(&v, "clamp");
+    assert_eq!(step(cl, "properties")["verdict"], "refused", "{cl:#}");
+}
+
+/// A C function that calls a helper in another file links against the
+/// project's own library.
+#[test]
+fn c_helper_in_another_file_links() {
+    let Some(repo) = setup_with(&C_LANG, |root| {
+        std::fs::write(
+            root.join("include/least.h"),
+            "#pragma once\nint least(int a, int b);\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/least.c"),
+            "#include \"least.h\"\n\nint least(int a, int b) { return a < b ? a : b; }\n",
+        )
+        .unwrap();
+        let cmake = std::fs::read_to_string(root.join("CMakeLists.txt")).unwrap();
+        std::fs::write(
+            root.join("CMakeLists.txt"),
+            cmake.replace("src/clamp.c)", "src/clamp.c src/least.c)"),
+        )
+        .unwrap();
+    }) else {
+        return;
+    };
+    repo.edit(
+        C_LANG.source,
+        "#include \"clamp.h\"\n",
+        "#include \"clamp.h\"\n#include \"least.h\"\n",
+    );
+    repo.edit(
+        C_LANG.source,
+        "    if (x > hi) {\n        return hi;\n    }\n    return x;",
+        "    return least(x, hi);",
+    );
+    repo.commit("use a helper");
+    let (_, v) = repo.run();
+    let cl = claim(&v, "clamp");
+    assert_eq!(step(cl, "properties")["verdict"], "accepted", "{cl:#}");
 }

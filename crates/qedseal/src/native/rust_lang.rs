@@ -8,8 +8,8 @@
 //! `use super::*;`.
 
 use super::inputs::{Arg, HarnessRun, cases};
-use super::workspace::cache_dir;
-use super::{Cx, Model, Run, Toolchain, runs_for_t5, short_name, step, sv, tool_step};
+use super::workspace::exclusive_cache_dir;
+use super::{Cx, Model, Ran, Run, Toolchain, runs_for_t5, short_name, step, sv, tool_step};
 use crate::core::exec::{tail, tool_verdict};
 use crate::core::syntax::{self, Lang};
 use crate::core::types::{FunctionRef, RunCommand, StepResult, Tier, Verdict};
@@ -20,15 +20,66 @@ use std::path::Path;
 
 pub struct Rust;
 
-/// `src/a/b.rs` -> `a::b`; `src/lib.rs`, `src/main.rs` -> ``; `src/a/mod.rs` -> `a`.
+/// The Cargo package that owns a source file: its directory (repo-relative,
+/// `.` at the root) and the file's path inside it.
+fn package_of(ws: &Path, file: &str) -> Result<(String, String), String> {
+    let mut dir = Path::new(file).parent();
+    while let Some(d) = dir {
+        let manifest = ws.join(d).join("Cargo.toml");
+        if std::fs::read_to_string(manifest).is_ok_and(|t| t.contains("[package]")) {
+            let inside = Path::new(file).strip_prefix(d).unwrap_or(Path::new(file));
+            let dir = if d.as_os_str().is_empty() {
+                ".".into()
+            } else {
+                d.display().to_string()
+            };
+            return Ok((dir, inside.display().to_string()));
+        }
+        dir = d.parent();
+    }
+    Err(format!("no Cargo package owns {file}"))
+}
+
+/// Which of a package's targets to test: the library and, when there are
+/// binaries, those too, since a module can belong to either.
+fn targets(ws: &Path, package: &str) -> Vec<String> {
+    let src = ws.join(package).join("src");
+    let lib = src.join("lib.rs").exists();
+    let bins = src.join("main.rs").exists() || src.join("bin").is_dir();
+    let mut out = Vec::new();
+    if lib {
+        out.push("--lib".to_string());
+    }
+    if bins || !lib {
+        out.push("--bins".to_string());
+    }
+    out
+}
+
+/// A file's module path inside its package: `src/a/b.rs` -> `a::b`; crate
+/// roots (`src/lib.rs`, `src/main.rs`, `src/bin/x.rs`) -> ``; `src/a/mod.rs` -> `a`.
 fn module_path(file: &str) -> String {
     let rel = file.strip_prefix("src/").unwrap_or(file);
     let rel = rel.strip_suffix(".rs").unwrap_or(rel);
-    let parts: Vec<&str> = rel
-        .split('/')
-        .filter(|p| !matches!(*p, "lib" | "main" | "mod"))
-        .collect();
+    let mut parts: Vec<&str> = rel.split('/').collect();
+    if parts.first() == Some(&"bin") {
+        parts.drain(..parts.len().min(2));
+    }
+    if matches!(parts.last(), Some(&"mod")) || matches!(parts[..], ["lib"] | ["main"]) {
+        parts.pop();
+    }
+    if matches!(parts[..], ["main"]) {
+        parts.pop();
+    }
     parts.join("::")
+}
+
+/// Tests libtest reports as passed, by full path.
+fn passed(_ws: &Path, out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.trim().strip_prefix("test ")?.strip_suffix(" ... ok"))
+        .map(String::from)
+        .collect()
 }
 
 fn join_path(parts: &[&str]) -> String {
@@ -137,7 +188,9 @@ impl Toolchain for Rust {
     fn ws_env(&self, cx: &Cx) -> Vec<(String, String)> {
         vec![(
             "CARGO_TARGET_DIR".into(),
-            cache_dir(&cx.root, "cargo-target").display().to_string(),
+            exclusive_cache_dir(&cx.root, "cargo-target")
+                .display()
+                .to_string(),
         )]
     }
 
@@ -155,22 +208,25 @@ impl Toolchain for Rust {
     ) -> Result<Run, String> {
         let spec_src = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
         let blocks: Vec<&Block> = spec.properties_of(short_name(&function.name)).collect();
-        let paths = test_paths(&spec_src, spec_file, &function.file, &blocks);
-        if paths.is_empty() {
+        let (package, inside) = package_of(ws, &function.file)?;
+        let groups: Vec<Vec<String>> = blocks
+            .iter()
+            .map(|b| test_paths(&spec_src, spec_file, &inside, &[*b]))
+            .collect();
+        if groups.iter().any(Vec::is_empty) {
             return Err(format!(
-                "the properties of {} in {spec_file} declare no test function",
+                "a property of {} in {spec_file} declares no test function",
                 function.name
             ));
         }
         include_spec(ws, &function.file, spec_file)?;
-        let target = if ws.join("src/lib.rs").exists() {
-            "--lib"
-        } else {
-            "--bins"
-        };
-        let mut argv = sv(&["cargo", "test", "--quiet", target, "--", "--exact"]);
-        argv.extend(paths);
+        let mut argv = sv(&["cargo", "test"]);
+        argv.extend(targets(ws, &package));
+        argv.extend(sv(&["--", "--exact"]));
+        argv.extend(groups.iter().flatten().cloned());
         let mut run = Run::argv(argv);
+        run.cwd = package;
+        run.ran = Ran::Names(passed, groups);
         run.env = vec![
             (
                 "PROPTEST_CASES".into(),
@@ -248,14 +304,19 @@ fn kani(
         argv.push("--harness".into());
         argv.push(h.clone());
     }
-    let run = Run::argv(argv);
+    let mut run = Run::argv(argv);
+    run.cwd = match package_of(ws, &f.file) {
+        Ok((dir, _)) => dir,
+        Err(why) => return step(Tier::T4, "kani", Verdict::CouldNotTell, why),
+    };
     let r = run.exec(ws, cx.timeout());
     let out = format!("{}\n{}", r.stdout, r.stderr);
+    let proven = out.matches("VERIFICATION:- SUCCESSFUL").count();
     let unwinding = out.contains("unwinding assertion") && out.contains("FAILURE");
     let verdict = if r.timed_out || r.spawn_error.is_some() {
         Verdict::CouldNotTell
     } else if r.exit_code == Some(0)
-        && out.contains("VERIFICATION:- SUCCESSFUL")
+        && proven >= harnesses.len()
         && !out.contains("VERIFICATION:- FAILED")
     {
         Verdict::Accepted
@@ -423,7 +484,8 @@ fn differential(
         }
     }
     // The Dafny runtime as a dev-dependency of the workspace copy.
-    let manifest = ws.join("Cargo.toml");
+    let (package, inside) = package_of(ws, &f.file)?;
+    let manifest = ws.join(&package).join("Cargo.toml");
     let mut toml = std::fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
     let dep = format!(
         "dafny_runtime = {{ path = {:?} }}\n",
@@ -462,27 +524,22 @@ fn differential(
         model_rs.display().to_string()
     );
     append_module(ws, &f.file, &harness)?;
-    let target = if ws.join("src/lib.rs").exists() {
-        "--lib"
-    } else {
-        "--bins"
-    };
     let path = join_path(&[
-        &module_path(&f.file),
+        &module_path(&inside),
         "__qedseal_differential",
         "qedseal_differential",
     ]);
-    let mut run = Run::argv(sv(&[
-        "cargo",
-        "test",
-        "--quiet",
-        target,
+    let mut argv = sv(&["cargo", "test", "--quiet"]);
+    argv.extend(targets(ws, &package));
+    argv.extend(sv(&[
         "--",
         "--exact",
         &path,
         "--nocapture",
         "--test-threads=1",
     ]));
+    let mut run = Run::argv(argv);
+    run.cwd = package;
     run.env = tc.ws_env(cx);
     Ok(HarnessRun {
         run,
@@ -501,6 +558,9 @@ mod tests {
         assert_eq!(module_path("src/pricing.rs"), "pricing");
         assert_eq!(module_path("src/shop/mod.rs"), "shop");
         assert_eq!(module_path("src/shop/cart.rs"), "shop::cart");
+        assert_eq!(module_path("src/main.rs"), "");
+        assert_eq!(module_path("src/bin/tool.rs"), "");
+        assert_eq!(module_path("src/bin/tool/main.rs"), "");
     }
 
     #[test]
