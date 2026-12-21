@@ -822,3 +822,31 @@ fn c_helper_in_another_file_links() {
     let cl = claim(&v, "clamp");
     assert_eq!(step(cl, "properties")["verdict"], "accepted", "{cl:#}");
 }
+
+/// CBMC treats exit() as the end of a path. Code that exits on one input in
+/// four billion is still not proved.
+#[test]
+fn c_exit_is_not_proved() {
+    let Some(repo) = setup(&C_LANG) else { return };
+    repo.edit(
+        C_LANG.source,
+        "#include \"clamp.h\"\n",
+        "#include \"clamp.h\"\n#include <stdlib.h>\n",
+    );
+    repo.edit(
+        C_LANG.source,
+        "int clamp(int x, int lo, int hi) {\n",
+        "int clamp(int x, int lo, int hi) {\n    if (x == 123456789) {\n        exit(0);\n    }\n",
+    );
+    let cfg = repo.root.join("qedseal.config.json");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    let mut v: Value = serde_json::from_str(&text).unwrap();
+    v["settings"]["mutationThreshold"] = 0.into();
+    std::fs::write(&cfg, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    repo.commit("exit on a rare input");
+    let (_, v) = repo.run();
+    let cl = claim(&v, "clamp");
+    let t4 = step(cl, "cbmc");
+    assert_eq!(t4["verdict"], "refused", "{cl:#}");
+    assert!(t4["summary"].as_str().unwrap().contains("exit"), "{t4:#}");
+}

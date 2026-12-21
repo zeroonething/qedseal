@@ -411,6 +411,134 @@ fn container_skip(lang: Lang, node: Node<'_>, src: &str) -> Option<String> {
     None
 }
 
+/// `skip` or `pending` called as a statement, not a local variable of that name.
+const RUBY_SKIP: &str = r#"(?m)^\s*(skip|pending)(\s*$|\s*\(|\s+["']|\s+(if|unless)\b|\s+#)"#;
+
+/// The build constraint of a Go file, in `//go:build` form without spaces.
+/// `// +build a,b c` lines (Go before 1.17) say the same as `a && b || c`.
+fn go_constraint(lines: &[&str]) -> Option<(u32, String)> {
+    let tidy = |s: &str| s.split_whitespace().collect::<String>();
+    if let Some((i, l)) = lines
+        .iter()
+        .enumerate()
+        .find(|(_, l)| l.starts_with("//go:build "))
+    {
+        return Some((i as u32 + 1, tidy(&l["//go:build ".len()..])));
+    }
+    let old: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            let rest = l.strip_prefix("// +build ")?;
+            let any: Vec<String> = rest
+                .split_whitespace()
+                .map(|o| o.replace(',', "&&"))
+                .collect();
+            Some((i, any.join("||")))
+        })
+        .collect();
+    let first = old.first()?.0 as u32 + 1;
+    let all: Vec<String> = old.iter().map(|(_, e)| e.clone()).collect();
+    Some((
+        first,
+        match all.as_slice() {
+            [one] => one.clone(),
+            many => many
+                .iter()
+                .map(|e| {
+                    if e.contains("||") {
+                        format!("({e})")
+                    } else {
+                        e.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("&&"),
+        },
+    ))
+}
+
+/// Does a build constraint let the file compile everywhere `base` did? True
+/// for the same constraint and for one that only adds alternatives.
+pub(super) fn constraint_widened(base: &str, head: &str) -> bool {
+    if base == head {
+        return true;
+    }
+    if base.contains('(') || head.contains('(') {
+        return false;
+    }
+    let head: Vec<&str> = head.split("||").collect();
+    base.split("||").all(|b| head.contains(&b))
+}
+
+/// Source lines with a wrapped call or comparison joined to its first line, so
+/// a formatter breaking `assert(` over lines changes nothing.
+fn logical_lines(code: &str) -> Vec<(u32, String)> {
+    let mut out: Vec<(u32, String)> = Vec::new();
+    let mut open = 0;
+    for (i, line) in code.lines().enumerate() {
+        match out.last_mut() {
+            Some((_, last)) if open > 0 && open < 12 => {
+                last.push(' ');
+                last.push_str(line.trim());
+                open += 1;
+            }
+            _ => {
+                out.push((i as u32, line.to_string()));
+                open = 1;
+            }
+        }
+        let continues = out.last().is_some_and(|(_, l)| {
+            let l = l.trim_end();
+            ["(", ",", "==", "!=", "&&", "||", "<", ">", "<=", ">="]
+                .iter()
+                .any(|e| l.ends_with(e))
+        });
+        if !continues {
+            open = 0;
+        }
+    }
+    out
+}
+
+/// What a plain C or C++ test program asserts outside test macros: its code
+/// with function signatures, declarations, macro tests and `#if 0` blocks
+/// blanked. It counts as one test, so moving an assertion between functions
+/// or renaming a helper is not a weakening.
+fn plain_c_code(root: Node<'_>, src: &str, code: &str, macros: &[Unit]) -> String {
+    let mut blank: Vec<std::ops::Range<usize>> = macros.iter().map(|u| u.start..u.end).collect();
+    walk(root, |n| match n.kind() {
+        "function_definition" => {
+            let end = n
+                .child_by_field_name("body")
+                .map_or(n.end_byte(), |b| b.start_byte());
+            blank.push(n.start_byte()..end);
+        }
+        "declaration" if text(n, src).trim_end().ends_with(");") && !text(n, src).contains('=') => {
+            blank.push(n.byte_range());
+        }
+        "preproc_def" | "preproc_function_def" => blank.push(n.byte_range()),
+        k if k.starts_with("preproc_if")
+            && matches!(
+                text(n, src).lines().next().unwrap_or("").trim(),
+                "#if 0" | "#if false" | "#if FALSE"
+            ) =>
+        {
+            blank.push(n.byte_range());
+        }
+        _ => {}
+    });
+    let mut out = String::with_capacity(code.len());
+    for (i, c) in code.char_indices() {
+        if c != '\n' && blank.iter().any(|r| r.contains(&i)) {
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// JUnit, NUnit and MSTest annotations that keep a test or class from running.
 const DISABLED: &[&str] = &["Disabled\\w*", "Ignore", "Enabled(?:If|On|For)\\w*"];
 
@@ -420,7 +548,11 @@ fn cfg_gate(header: &str) -> Option<String> {
         .expect("regex")
         .captures_iter(header)
         .map(|c| c[1].trim().to_string())
-        .find(|c| c != "test")
+        .find(|c| {
+            // `any(test, kani)` still compiles in a test build.
+            let any = c.strip_prefix("any(").and_then(|r| r.strip_suffix(')'));
+            c != "test" && !any.is_some_and(|a| a.split(',').any(|p| p.trim() == "test"))
+        })
         .map(|c| format!("#[cfg({c})]"))
 }
 
@@ -591,7 +723,7 @@ fn units(lang: Lang, root: Node<'_>, src: &str, code: &str) -> Vec<Unit> {
                     })
             }
             (Lang::Ruby, "method") if name.starts_with("test_") => {
-                let skip = Regex::new(r"(?m)^\s*(skip|pending)\b")
+                let skip = Regex::new(RUBY_SKIP)
                     .unwrap()
                     .is_match(body)
                     .then(|| "skip".to_string());
@@ -608,23 +740,11 @@ fn units(lang: Lang, root: Node<'_>, src: &str, code: &str) -> Vec<Unit> {
                             .lines()
                             .next()
                             .is_some_and(|l| l.contains(":skip") || l.contains("skip:"))
-                        || Regex::new(r"(?m)^\s*(skip|pending)\b")
-                            .unwrap()
-                            .is_match(body);
+                        || Regex::new(RUBY_SKIP).unwrap().is_match(body);
                     first_string(n, src).map(|t| (t, skip.then(|| c.to_string())))
                 }
                 _ => None,
             },
-            // Plain test programs: any function that asserts something.
-            (Lang::C | Lang::Cpp, "function_definition") => {
-                let head = body.split('{').next().unwrap_or("");
-                Regex::new(r"(\w+)\s*\([^()]*\)\s*$")
-                    .unwrap()
-                    .captures(head.trim_end())
-                    .map(|c| c[1].to_string())
-                    .filter(|_| !assertions(lang, &code[n.byte_range()], start_line(n)).is_empty())
-                    .map(|f| (f, None))
-            }
             // FlatSpec and WordSpec: `"clamp" should "stay in range" in { ... }`.
             (Lang::Scala, "infix_expression") => Regex::new(r"^([^{]*?)\s(in|ignore)\s*\{")
                 .unwrap()
@@ -720,30 +840,39 @@ fn units(lang: Lang, root: Node<'_>, src: &str, code: &str) -> Vec<Unit> {
 /// Assertions in a test, in source order, classified by the language table.
 fn assertions(lang: Lang, code: &str, base_line: u32) -> Vec<Assertion> {
     let t = table(lang);
-    let (strong, weak) = (compile(t.strong), compile(t.weak));
+    // A C project's own helpers (`check_same(...)`) count without a strength.
+    let other: &[&str] = match lang {
+        Lang::C | Lang::Cpp => &[r"(?i)\b\w*(expect|assert|check|verify|require)\w*\s*\("],
+        _ => &[],
+    };
+    let kinds = [
+        (compile(t.strong), "strong"),
+        (compile(t.weak), "weak"),
+        (compile(other), "other"),
+    ];
     let mut out = Vec::new();
-    for (i, code) in code.lines().enumerate() {
-        let mut hits: Vec<(usize, usize, &'static str, String)> = Vec::new();
-        for (res, strength) in [(&strong, "strong"), (&weak, "weak")] {
+    for (i, code) in logical_lines(code) {
+        let mut hits: Vec<(usize, usize, &'static str, usize)> = Vec::new();
+        for (rank, (res, strength)) in kinds.iter().enumerate() {
             for re in res {
-                for m in re.find_iter(code) {
-                    hits.push((m.start(), m.end(), strength, m.as_str().to_string()));
+                for m in re.find_iter(&code) {
+                    hits.push((m.start(), rank, strength, m.end()));
                 }
             }
         }
-        hits.sort_by_key(|h| (h.0, h.2 != "strong"));
+        hits.sort();
         let mut last_end = 0;
-        for (start, end, strength, matched) in hits {
+        for (start, _, strength, end) in hits {
             if start < last_end {
                 continue;
             }
             last_end = end;
             out.push(Assertion {
-                matcher: format!("native-{strength}:{}", collapse(&matched)),
+                matcher: format!("native-{strength}:{}", collapse(&code[start..end])),
                 negated: false,
                 args: Vec::new(),
                 subject: collapse(code.trim()),
-                line: base_line + i as u32,
+                line: base_line + i,
             });
         }
     }
@@ -834,15 +963,16 @@ pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> 
         }
     }
     if lang == Lang::Go && syntax::is_test_file(path) {
-        for (i, line) in lines.iter().enumerate() {
-            if line.starts_with("//go:build ") || line.starts_with("// +build ") {
-                facts.gates.push(Occurrence {
-                    line: i as u32 + 1,
-                    line_text: line.trim().to_string(),
-                    snippet: line.trim().to_string(),
-                });
-            }
-        }
+        facts.gate = go_constraint(&lines);
+    }
+    if matches!(lang, Lang::C | Lang::Cpp) && !spec && syntax::is_test_file(path) {
+        let plain = plain_c_code(root, source, &code, &macro_tests(&code));
+        facts.tests.push(TestCase {
+            key: "code outside test macros".into(),
+            line: 1,
+            skip: None,
+            assertions: assertions(lang, &plain, 1),
+        });
     }
     let t = table(lang);
     let (suppress, escape) = (compile(t.suppress), compile(t.escape));

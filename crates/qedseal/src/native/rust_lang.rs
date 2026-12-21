@@ -115,7 +115,11 @@ fn include_spec(ws: &Path, source: &str, spec_file: &str) -> Result<(), String> 
 /// The full test path of each test function in `blocks`: the source module,
 /// `__qedseal_spec`, the spec's own modules around the marker, the name.
 fn test_paths(spec_src: &str, spec_file: &str, source: &str, blocks: &[&Block]) -> Vec<String> {
-    let fn_re = Regex::new(r"\bfn\s+(\w+)\s*\(").expect("regex");
+    // Only functions marked as tests: a block can hold helpers too.
+    let fn_re = Regex::new(
+        r"#\[(?:\w+::)*test\b[^\]]*\]\s*(?:(?:#\[[^\]]*\]|//[^\n]*)\s*)*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)",
+    )
+    .expect("regex");
     let tree = syntax::parse(spec_src, spec_file).ok();
     let base = module_path(source);
     let mut out = Vec::new();

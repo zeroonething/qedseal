@@ -85,8 +85,8 @@ pub enum Ran {
     Marker(String),
     /// The runner reports how many tests ran; at least this many must have.
     Count(fn(&str) -> usize, usize),
-    /// The runner reports the tests that passed by name; every group (one per
-    /// approved property) must have one.
+    /// The runner reports the tests that passed by name; every test of every
+    /// group (one group per approved property) must be among them.
     Names(fn(&Path, &str) -> Vec<String>, Vec<Vec<String>>),
 }
 
@@ -127,8 +127,9 @@ impl Run {
                 let passed = names(ws, &out);
                 let missing: Vec<String> = groups
                     .iter()
-                    .filter(|g| !g.iter().any(|n| passed.contains(n)))
-                    .map(|g| g.join(" or "))
+                    .flatten()
+                    .filter(|n| !passed.contains(n))
+                    .cloned()
                     .collect();
                 (!missing.is_empty())
                     .then(|| format!("did not run {}", missing.join(", ")))

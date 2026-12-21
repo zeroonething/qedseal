@@ -296,9 +296,34 @@ impl Toolchain for Clang {
             .map(|d| format!("-I{d}"))
             .collect();
         let started = std::time::Instant::now();
+        // CBMC treats exit() as the end of a path, so code that exits instead
+        // of returning would be "proved". Here ending the process is a failure.
+        let ends: String = [
+            ("exit", "int c", "(void)c; "),
+            ("_Exit", "int c", "(void)c; "),
+            ("_exit", "int c", "(void)c; "),
+            ("quick_exit", "int c", "(void)c; "),
+            ("abort", "void", ""),
+        ]
+        .iter()
+        .map(|(f, args, used)| {
+            format!(
+                "void {f}({args}) {{ {used}__CPROVER_assert(0, \"the code under test calls {f}\"); __CPROVER_assume(0); }}\n"
+            )
+        })
+        .collect();
+        let ends_file = ".qedseal-cbmc.c";
+        if let Err(e) = std::fs::write(ws.join(ends_file), ends) {
+            return Some(vec![step(
+                Tier::T4,
+                "cbmc",
+                Verdict::CouldNotTell,
+                e.to_string(),
+            )]);
+        }
         let mut argv_shown = Vec::new();
         for proof in &proofs {
-            let mut argv = sv(&["cbmc", &f.file, spec_file, "--function", proof]);
+            let mut argv = sv(&["cbmc", &f.file, spec_file, ends_file, "--function", proof]);
             argv.extend(inc.iter().cloned());
             argv.extend(sv(&[
                 "--bounds-check",

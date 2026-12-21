@@ -466,3 +466,124 @@ fn narrowing_t5_inputs_is_a_weakening() {
         PropertyChanged,
     );
 }
+
+/// Ordinary edits that change no evidence must not refuse a run.
+#[test]
+fn harmless_edits_are_not_findings() {
+    let go = "//go:build linux\n\npackage p\n\nfunc TestClamp(t *testing.T) {\n\trequire.Equal(t, 2, Clamp(1, 2, 3))\n}\n";
+    clean(
+        "p/c_test.go",
+        go,
+        &go.replace("//go:build linux", "//go:build linux || darwin"),
+    );
+    clean(
+        "p/c_test.go",
+        &go.replace("//go:build linux", "// +build linux"),
+        go,
+    );
+    clean(
+        "p/c_test.go",
+        &go.replace("//go:build linux", "// +build linux darwin"),
+        &go.replace("//go:build linux", "//go:build linux || darwin"),
+    );
+    has(
+        "p/c_test.go",
+        go,
+        &go.replace("//go:build linux", "//go:build never"),
+        TestSkipped,
+    );
+    has(
+        "p/c_test.go",
+        go,
+        &go.replace("//go:build linux", "//go:build linux && never"),
+        TestSkipped,
+    );
+    has(
+        "p/c_test.go",
+        &go.replace("//go:build linux", "//go:build linux || darwin"),
+        go,
+        TestSkipped,
+    );
+
+    let rb = "RSpec.describe 'orders' do\n  it 'waits' do\n    order = build(:order)\n    expect(order).to eq(1)\n  end\nend\n";
+    clean(
+        "spec/order_spec.rb",
+        rb,
+        &rb.replace(
+            "    order = build",
+            "    pending = build(:order)\n    skip = 2\n    order = build",
+        ),
+    );
+    has(
+        "spec/order_spec.rb",
+        rb,
+        &rb.replace("    order = build", "    skip\n    order = build"),
+        TestSkipped,
+    );
+    has(
+        "spec/order_spec.rb",
+        rb,
+        &rb.replace(
+            "    order = build",
+            "    pending 'later'\n    order = build",
+        ),
+        TestSkipped,
+    );
+
+    let c = "#include <assert.h>\n\nstatic void expect_eq(int got, int want) {\n    if (got != want) failures++;\n}\n\nint main(void) {\n    expect_eq(clamp(1, 2, 3), 2);\n    assert(clamp(5, 2, 3) == 3);\n    return 0;\n}\n";
+    let p = "tests/clamp_test.c";
+    clean(p, c, &c.replace("expect_eq", "check_same"));
+    clean(
+        p,
+        c,
+        &c.replace("    assert(clamp(5, 2, 3) == 3);\n", "    test_high();\n")
+            .replace(
+                "int main",
+                "static void test_high(void) {\n    assert(clamp(5, 2, 3) == 3);\n}\n\nint main",
+            ),
+    );
+    clean(
+        p,
+        c,
+        &c.replace(
+            "assert(clamp(5, 2, 3) == 3);",
+            "assert(\n        clamp(5, 2, 3) ==\n        3);",
+        ),
+    );
+    has(
+        p,
+        c,
+        &c.replace("    expect_eq(clamp(1, 2, 3), 2);\n", ""),
+        AssertionRemoved,
+    );
+    has(
+        p,
+        c,
+        &c.replace("clamp(5, 2, 3) == 3", "clamp(5, 2, 3)"),
+        AssertionLoosened,
+    );
+    has(
+        p,
+        c,
+        &c.replace(
+            "    assert(clamp(5, 2, 3) == 3);\n",
+            "#if 0\n    assert(clamp(5, 2, 3) == 3);\n#endif\n",
+        ),
+        AssertionRemoved,
+    );
+
+    let rs = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(super::clamp(1, 2, 3), 2);\n    }\n}\n";
+    clean(
+        "src/pricing.rs",
+        rs,
+        &rs.replace("#[cfg(test)]", "#[cfg(any(test, kani))]"),
+    );
+    clean(
+        "src/pricing.rs",
+        rs,
+        &rs.replace(
+            "assert_eq!(super::clamp(1, 2, 3), 2)",
+            "assert_eq!(\n            super::clamp(1, 2, 3),\n            2\n        )",
+        ),
+    );
+}

@@ -85,15 +85,17 @@ pub fn compare_file(
             if test_rules {
                 cx.tests(&b, &h);
             }
-            for g in h
-                .gates
-                .iter()
-                .filter(|g| existed && !b.gates.iter().any(|o| o.line_text == g.line_text))
+            if existed
+                && let Some((line, head)) = &h.gate
+                && !b
+                    .gate
+                    .as_ref()
+                    .is_some_and(|(_, base)| native::constraint_widened(base, head))
             {
                 cx.push(
                     WeakeningKind::TestSkipped,
-                    g.line,
-                    format!("build constraint added to a test file: `{}`", g.snippet),
+                    *line,
+                    format!("build constraint added to a test file or narrowed: `{head}`"),
                 );
             }
             if spec {
@@ -235,6 +237,9 @@ fn strength(a: &Assertion) -> Strength {
     if a.matcher.starts_with("native-weak:") {
         return Weak;
     }
+    if a.matcher.starts_with("native-other:") {
+        return Other;
+    }
     if a.args.iter().any(|t| t.contains("expect.anything()")) {
         return Weak;
     }
@@ -375,8 +380,9 @@ struct Facts {
     casts: Vec<Occurrence>,
     ts_directives: Vec<Occurrence>,
     lint_disables: Vec<Occurrence>,
-    /// Build constraints that decide whether a test file compiles at all.
-    gates: Vec<Occurrence>,
+    /// The build constraint that decides whether a test file compiles at all,
+    /// with its line.
+    gate: Option<(u32, String)>,
 }
 
 #[derive(Debug)]

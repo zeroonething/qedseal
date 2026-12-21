@@ -30,13 +30,80 @@ fn plugins(root: &Path) -> String {
     std::fs::read_to_string(root.join("project/plugins.sbt")).unwrap_or_default()
 }
 
-/// How many properties sbt reports as passed: `Passed: Total 3, ..., Passed 3`.
-fn passed(out: &str) -> usize {
-    regex::Regex::new(r"Passed: Total \d+.*, Passed (\d+)")
+/// The `Properties` objects that hold `blocks`, and each block's properties
+/// as ScalaCheck reports them: `Pricing.within range` for
+/// `property("within range")` in `object X extends Properties("Pricing")`.
+fn targets(
+    text: &str,
+    spec_file: &str,
+    blocks: &[&crate::spec::native::Block],
+) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+    let tree = crate::core::syntax::parse(text, spec_file).map_err(|e| e.message)?;
+    let head = regex::Regex::new(r#"\bobject\s+(\w+)\s+extends\s+Properties\s*\(\s*"([^"]+)""#)
+        .expect("regex");
+    let prop = regex::Regex::new(r#"\bproperty(?:WithSeed)?\s*\(\s*"([^"]+)""#).expect("regex");
+    // (first line, last line, object, ScalaCheck name)
+    let mut objects: Vec<(u32, u32, String, String)> = Vec::new();
+    crate::core::syntax::walk(tree.root_node(), |n| {
+        if n.kind() == "object_definition"
+            && let Some(c) = head.captures(crate::core::syntax::text(n, text))
+            && c.get(0).is_some_and(|m| m.start() == 0)
+        {
+            objects.push((
+                crate::core::syntax::start_line(n),
+                crate::core::syntax::end_line(n),
+                c[1].to_string(),
+                c[2].to_string(),
+            ));
+        }
+    });
+    let mut used: Vec<String> = Vec::new();
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    for b in blocks {
+        let (_, _, object, name) = objects
+            .iter()
+            .find(|(from, to, _, _)| *from < b.line && b.line < *to)
+            .ok_or_else(|| {
+                format!(
+                    "property \"{}\" in {spec_file} is not inside an `object X extends Properties(\"...\")`",
+                    b.name
+                )
+            })?;
+        let names: Vec<String> = prop
+            .captures_iter(&b.text)
+            .map(|c| format!("{name}.{}", &c[1]))
+            .collect();
+        if names.is_empty() {
+            return Err(format!(
+                "property \"{}\" in {spec_file} declares no `property(\"...\")`",
+                b.name
+            ));
+        }
+        if !used.contains(object) {
+            used.push(object.clone());
+        }
+        groups.push(names);
+    }
+    // The report gives names only, so two properties may not share one.
+    let mut all: Vec<&String> = groups.iter().flatten().collect();
+    let total = all.len();
+    all.sort();
+    all.dedup();
+    if all.len() != total {
+        return Err(format!(
+            "{spec_file} has two properties with the same ScalaCheck name; give each its own"
+        ));
+    }
+    Ok((used, groups))
+}
+
+/// Properties ScalaCheck reports as passed: `+ Pricing.within range: OK, ...`.
+fn passed(_ws: &Path, out: &str) -> Vec<String> {
+    regex::Regex::new(r"(?m)\+ (.+?): OK, ")
         .expect("regex")
         .captures_iter(out)
-        .filter_map(|c| c[1].parse::<usize>().ok())
-        .sum()
+        .map(|c| c[1].to_string())
+        .collect()
 }
 
 impl Toolchain for Scala {
@@ -138,21 +205,16 @@ impl Toolchain for Scala {
         function: &FunctionRef,
     ) -> Result<Run, String> {
         let text = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
-        let object = regex::Regex::new(r"\bobject\s+(\w+)\s+extends\s+Properties")
-            .expect("regex")
-            .captures(&text)
-            .map(|c| c[1].to_string())
-            .ok_or_else(|| format!("{spec_file} declares no `object ... extends Properties`"))?;
-        let fqn = match package_of(&text) {
-            Some(p) => format!("{p}.{object}"),
-            None => object,
-        };
-        let mut run = client(&format!("testOnly {fqn}"));
-        run.ran = Ran::Count(
-            passed,
-            spec.properties_of(super::short_name(&function.name))
-                .count(),
-        );
+        let blocks: Vec<_> = spec
+            .properties_of(super::short_name(&function.name))
+            .collect();
+        let (objects, groups) = targets(&text, spec_file, &blocks)?;
+        let package = package_of(&text)
+            .map(|p| format!("{p}."))
+            .unwrap_or_default();
+        let classes: Vec<String> = objects.iter().map(|o| format!("{package}{o}")).collect();
+        let mut run = client(&format!("testOnly {}", classes.join(" ")));
+        run.ran = Ran::Names(passed, groups);
         Ok(run)
     }
 
@@ -266,4 +328,38 @@ fn copy_java(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_property_runs_in_the_object_around_it() {
+        let spec = r#"package shop
+
+object PricingQedSpec extends Properties("Pricing") {
+  // qedseal: property clamp "in range"
+  property("in range") = forAll { (x: Int) => true }
+}
+
+object CodesQedSpec extends Properties("Codes") {
+  // qedseal: property norm "is idempotent"
+  property("idempotent") = forAll { (x: Int) => true }
+}
+"#;
+        let f = "src/test/scala/shop/PricingQedSpec.scala";
+        let parsed = crate::spec::native::parse_native(Lang::Scala, f, spec).unwrap();
+        let blocks: Vec<_> = parsed.properties_of("norm").collect();
+        let (objects, groups) = targets(spec, f, &blocks).unwrap();
+        assert_eq!(objects, vec!["CodesQedSpec"]);
+        assert_eq!(groups, vec![vec!["Codes.idempotent".to_string()]]);
+        assert_eq!(
+            passed(
+                Path::new("."),
+                "[info] + Codes.idempotent: OK, passed 200 tests.\n[info] ! Codes.x: Falsified"
+            ),
+            vec!["Codes.idempotent"]
+        );
+    }
 }
