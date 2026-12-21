@@ -105,7 +105,10 @@ fn junit_passed(ws: &Path, _out: &str) -> Vec<String> {
         let xml = std::fs::read_to_string(f).unwrap_or_default();
         for case in xml.split("<testcase").skip(1) {
             let own = case.split("</testcase>").next().unwrap_or(case);
-            if !own.contains("<skipped")
+            // A build can be told to ignore failures and still exit 0.
+            if !["<skipped", "<failure", "<error"]
+                .iter()
+                .any(|t| own.contains(t))
                 && let Some(c) = name.captures(case)
             {
                 out.push(c[1].to_string());
@@ -530,6 +533,7 @@ mod tests {
             r#"<testsuite name="shop.PricingQedTest" tests="2">
   <testcase name="withinRange" classname="shop.PricingQedTest" time="0.1"/>
   <testcase name="nearestEnd" classname="shop.PricingQedTest"><skipped/></testcase>
+  <testcase name="identity" classname="shop.PricingQedTest"><failure message="x"/></testcase>
 </testsuite>"#,
         )
         .unwrap();

@@ -108,6 +108,11 @@ impl Toolchain for Elixir {
         true
     }
 
+    // Mix compares timestamps by the second.
+    fn coarse_timestamps(&self) -> bool {
+        true
+    }
+
     fn compile_error(&self, output: &str) -> bool {
         output.contains("(CompileError)")
             || output.contains("(SyntaxError)")
