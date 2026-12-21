@@ -48,8 +48,12 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install --disable-pip-version-check -e 'adapters/python[all]' pytest ruff
+      - name: Dafny (T5 tests)
+        run: bash scripts/action/install-dafny.sh
       - name: pytest, ruff, mypy
         working-directory: adapters/python
+        env:
+          QEDSEAL_REQUIRE_DAFNY: "1"
         run: |
           python -m pytest -q
           ruff check .
@@ -133,10 +137,14 @@ jobs:
         run: |
           git config --global user.name "qedseal-ci"
           git config --global user.email "qedseal-ci@users.noreply.github.com"
+      - name: Dafny (T5 tests)
+        run: bash scripts/action/install-dafny.sh
       - run: cargo fmt --all --check
         if: matrix.os == 'ubuntu-latest'
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+        env:
+          QEDSEAL_REQUIRE_DAFNY: "1"
       - run: cargo package --locked --list -p qedseal > /dev/null
 
   # The core must at least build on Windows; its end-to-end tests are unix-only.
