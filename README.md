@@ -38,9 +38,13 @@ The tier says how far up the ladder the function got.
 - **T2** properties a human approved hold on generated inputs, and mutation
   testing of the function's own lines kills at least 80% of mutants. Weak
   properties let mutants live, so T2 also tells you the spec has teeth.
+- **T3** (with T5) the shipped function returned the same results as its proven
+  Dafny model on generated inputs.
 - **T4** (Python, opt-in) CrossHair checked the approved properties on every
-  path, not just generated inputs. Nothing offers T3 yet, so such a claim reads
-  `T4/S3 (T3 not run)`.
+  path, not just generated inputs. Such a claim reads `T4/S3 (T3 not run)`.
+- **T5** (opt-in) Dafny proved a model of the function, which a human approved,
+  against its contract, and T3 tied the model to the shipped code. The proof
+  covers the model, not the shipped code. See [docs/dafny.md](docs/dafny.md).
 
 The spec label says how much a human stands behind the spec.
 
@@ -241,20 +245,22 @@ that lied, does not survive that.
 T2 is strong evidence, not a mathematical proof. Properties are checked on many
 generated inputs, not all of them. T4 covers every input of the properties, but
 only for the property and the function CrossHair can model, and it often runs
-out of time on real code, which it reports as could-not-tell. And QEDseal can show that a human approved a
+out of time on real code, which it reports as could-not-tell. T5 proves a
+model, and the shipped function is only tested against it. And QEDseal can show that a human approved a
 spec, not that the spec is what you meant, so read the properties before you
 approve them. [docs/trust-model.md](docs/trust-model.md) has the details.
 
 ## Status
 
-0.4.0 makes receipts public: a repository publishes them on its own
-`qedseal-receipts` branch, anyone looks them up and checks them on the hosted
-viewer or with `qedseal verify --repo`, and fork pull requests can carry a
-contributor's receipt. It builds on 0.3.0's Python support (mypy, pytest,
-Hypothesis, mutmut, and CrossHair as an opt-in T4), 0.2.0's GitHub Action and
-Sigstore keyless signing, and 0.1.0's TypeScript and JavaScript support, local
-signing, the local viewer, MCP and the Agent Skill. Not there yet are more
-languages, T3, and the proof tiers (T5 Dafny, T6 Lean or AnTT).
+0.5.0 adds T5: a Dafny model of a critical function, proven against its
+contract and differential-tested against the shipped TypeScript or Python
+function. It builds on 0.4.0's public receipts (the `qedseal-receipts` branch,
+the hosted viewer, `qedseal verify --repo` and contributor receipts for fork
+pull requests), 0.3.0's Python support (mypy, pytest, Hypothesis, mutmut, and
+CrossHair as an opt-in T4), 0.2.0's GitHub Action and Sigstore keyless signing,
+and 0.1.0's TypeScript and JavaScript support, local signing, the local viewer,
+MCP and the Agent Skill. Not there yet are more languages, fuzzing for T3 on
+its own, and T6 (a kernel-checked proof in Lean or AnTT).
 The end-to-end tests run on Linux and macOS, and Windows is only built so far.
 
 ## Install other ways

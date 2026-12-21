@@ -132,6 +132,29 @@ An adapter without a T4 check answers `t4` like any method it does not know,
 with a `usage` error whose message starts with `unknown method`. The core then
 records a skipped T4 step.
 
+### `differential` (optional)
+
+- params: the same as `t2`, plus `model`:
+  `{ file: string, name: string, path: string }`. `file` is the repo-relative
+  Dafny model (`*.qed.dfy`), `name` the function or method in it, and `path`
+  the absolute path of its translation: a `.js` file from
+  `dafny translate js --include-runtime` for TypeScript, or the directory
+  `dafny translate py --include-runtime` wrote (holding `module_.py`) for
+  Python. `spec.t5` is `true`.
+- result: `StepResult[]` with one `differential` step of `tier` `"T3"`.
+
+The core calls it for a function whose approved spec opts in to T5, after
+`dafny verify` proved the approved model (see [dafny.md](dafny.md)). The adapter
+generates argument tuples with the spec's T5 generator, the run's seed and run
+count, and calls the shipped function and the model's `name` on each. It is
+accepted when every result matched, refused on the first mismatch or an
+exception from the shipped function (put the arguments in
+`details.counterexample`), and could-not-tell when it cannot run or compare the
+values. Both adapters in this repository implement it.
+
+An adapter without it answers `unknown method`, and the core records a skipped
+T3 step, which keeps the claim below T5.
+
 ### `shutdown`
 
 - params: `{}`
