@@ -10,6 +10,7 @@
 
 pub mod inputs;
 pub mod mutate;
+pub mod runner;
 pub mod server;
 pub mod workspace;
 
@@ -17,6 +18,8 @@ mod dotnet;
 pub use dotnet::ensure_spec_exclusion;
 mod go;
 mod jvm;
+mod php;
+mod ruby;
 mod rust_lang;
 
 use crate::core::exec::{ExecResult, run_process, tail, tool_verdict};
@@ -89,7 +92,17 @@ impl Run {
     }
 
     pub fn exec(&self, root: &Path, timeout: Duration) -> ExecResult {
-        run_process(&self.argv, &root.join(&self.cwd), timeout, &self.env, None)
+        let cwd = root.join(&self.cwd);
+        // A relative program path (`vendor/bin/phpunit`, `./gradlew`) means
+        // the one in the working directory, not in QEDseal's own.
+        let mut argv = self.argv.clone();
+        if let Some(p) = argv.first_mut()
+            && p.contains('/')
+            && Path::new(p.as_str()).is_relative()
+        {
+            *p = cwd.join(p.as_str()).display().to_string();
+        }
+        run_process(&argv, &cwd, timeout, &self.env, None)
     }
 }
 
@@ -190,6 +203,8 @@ pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
         Lang::Java => &jvm::JAVA,
         Lang::Kotlin => &jvm::KOTLIN,
         Lang::CSharp => &dotnet::DotNet,
+        Lang::Php => &php::Php,
+        Lang::Ruby => &ruby::Ruby,
         _ => return None,
     })
 }

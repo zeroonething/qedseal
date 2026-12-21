@@ -181,12 +181,18 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
             "{n} approved {noun} of {} passed (seed {}, {runs} runs each)",
             function.name, cx.settings.seed
         ),
-        Verdict::Refused => format!(
-            "approved {noun} of {} failed (seed {}):\n{}",
-            function.name,
-            cx.settings.seed,
-            super::output_tail(&r, 20)
-        ),
+        Verdict::Refused => {
+            let names: Vec<String> = native.properties_of(short).map(|b| b.name.clone()).collect();
+            match super::runner::describe(&format!("{}\n{}", r.stdout, r.stderr), &names) {
+                Some(d) => format!("{d} (seed {})", cx.settings.seed),
+                None => format!(
+                    "approved {noun} of {} failed (seed {}):\n{}",
+                    function.name,
+                    cx.settings.seed,
+                    super::output_tail(&r, 20)
+                ),
+            }
+        }
         _ if r.timed_out => format!("the properties did not finish within {}s", cx.settings.step_timeout_ms / 1000),
         _ => format!(
             "the properties could not run: {}. {}",

@@ -69,6 +69,9 @@ struct Case {
     t4: bool,
     /// Extra gitignore lines (build output).
     ignore: &'static str,
+    /// Commands that fetch dependencies into the fixture (run before the
+    /// first commit; `qedseal verify` runs the configured install command).
+    install: &'static [&'static [&'static str]],
 }
 
 fn required(id: &str) -> bool {
@@ -147,6 +150,10 @@ fn setup(c: &Case) -> Option<Repo> {
     copy_dir(&repo_root().join(format!("fixtures/example-{}", c.id)), &root);
     std::fs::write(root.join(".gitignore"), format!(".qedseal/cache/\n{}\n", c.ignore)).unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
+    for argv in c.install {
+        let out = std::process::Command::new(argv[0]).args(&argv[1..]).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{argv:?}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    }
     let root = root.canonicalize().unwrap();
     let repo = Repo { _dir: dir, root, home: tempfile::tempdir().unwrap(), base: String::new() };
     repo.commit("fixture");
@@ -156,8 +163,11 @@ fn setup(c: &Case) -> Option<Repo> {
     assert_eq!(init["adapter"], c.id, "{init:#}");
     let cfg_path = repo.root.join("qedseal.config.json");
     let mut cfg: Value = serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
-    // The toolchain's caches are warm; a clean checkout needs no install.
-    cfg["verify"]["installCommand"] = Value::Array(Vec::new());
+    // The toolchain's caches are warm; a clean checkout needs no install
+    // unless dependencies live in the project (vendor/, deps/).
+    if c.install.is_empty() {
+        cfg["verify"]["installCommand"] = Value::Array(Vec::new());
+    }
     std::fs::write(&cfg_path, serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
     qedseal::spec::approve::approve_signed(&repo.root, c.spec, &human).unwrap();
     if let Some(m) = c.model {
@@ -242,6 +252,7 @@ const GO: Case = Case {
     bug: ("\tif x > hi {\n\t\treturn hi\n\t}", "\tif x > hi {\n\t\treturn hi - 1\n\t}"),
     t4: false,
     ignore: "",
+    install: &[],
 };
 
 #[test]
@@ -260,6 +271,7 @@ const RUST: Case = Case {
     bug: ("    if x > hi {\n        return hi;\n    }", "    if x > hi {\n        return hi - 1;\n    }"),
     t4: true,
     ignore: "target/",
+    install: &[],
 };
 
 #[test]
@@ -297,6 +309,7 @@ const JAVA: Case = Case {
     bug: ("            return hi;", "            return hi - 1;"),
     t4: false,
     ignore: "target/",
+    install: &[],
 };
 
 #[test]
@@ -315,6 +328,7 @@ const KOTLIN: Case = Case {
     bug: ("        return hi\n", "        return hi - 1\n"),
     t4: false,
     ignore: "build/\n.gradle/\n.kotlin/",
+    install: &[],
 };
 
 #[test]
@@ -336,9 +350,51 @@ const CSHARP: Case = Case {
     bug: ("            return hi;", "            return hi - 1;"),
     t4: false,
     ignore: "bin/\nobj/",
+    install: &[],
 };
 
 #[test]
 fn csharp_fixture() {
     e2e(&CSHARP);
+}
+
+const PHP: Case = Case {
+    id: "php",
+    tool: "composer",
+    source: "src/Pricing.php",
+    spec: "tests/qed/src/Pricing.qed.php",
+    model: None,
+    function: "Pricing.clamp",
+    refactor: (
+        "        if ($x > $hi) {\n            return $hi;\n        }\n        return $x;",
+        "        return min($x, $hi);",
+    ),
+    bug: ("            return $hi;", "            return $hi - 1;"),
+    t4: false,
+    ignore: "vendor/",
+    install: &[&["composer", "install", "--quiet", "--no-interaction"]],
+};
+
+#[test]
+fn php_fixture() {
+    e2e(&PHP);
+}
+
+const RUBY: Case = Case {
+    id: "ruby",
+    tool: "bundle",
+    source: "lib/shop/pricing.rb",
+    spec: "test/qed/lib/shop/pricing.qed.rb",
+    model: None,
+    function: "Shop.Pricing.clamp",
+    refactor: ("      if x > hi\n        return hi\n      end\n      x", "      [x, hi].min"),
+    bug: ("        return hi\n", "        return hi - 1\n"),
+    t4: false,
+    ignore: "",
+    install: &[],
+};
+
+#[test]
+fn ruby_fixture() {
+    e2e(&RUBY);
 }

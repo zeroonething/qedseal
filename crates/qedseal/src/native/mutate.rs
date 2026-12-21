@@ -123,17 +123,20 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
         // An `if` body emptied (Stryker's block-statement mutant).
         if n.is_named()
             && n.kind().contains("if")
-            && !matches!(lang, Lang::Ruby | Lang::Elixir)
-            && let Some(body) = n.child_by_field_name("consequence")
+            && lang != Lang::Elixir
+            && let Some(body) = n
+                .child_by_field_name("consequence")
+                .or_else(|| n.child_by_field_name("body").filter(|b| b.kind() == "compound_statement"))
         {
+            let empty_body = if lang == Lang::Ruby { "nil" } else { "{}" };
             let line = body.start_position().row as u32 + 1;
             let t = text_of(body);
-            let empty = t.chars().filter(|c| !c.is_whitespace()).collect::<String>() == "{}";
+            let empty = t.chars().filter(|c| !c.is_whitespace()).collect::<String>() == empty_body;
             if line >= start && line <= end && !empty && !excluded(body) {
                 out.push(Mutant {
                     start: body.start_byte(),
                     end: body.end_byte(),
-                    replacement: "{}".into(),
+                    replacement: empty_body.into(),
                     line,
                     from: super::short_text(t),
                 });
@@ -144,8 +147,20 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
         if n.is_named()
             && matches!(n.kind(), "return_statement" | "return_expression" | "return")
             && n.named_child_count() == 1
-            && let Some(v) = n.named_child(0)
-            && matches!(v.kind(), "identifier" | "simple_identifier" | "variable_name" | "expression_list" | "call_expression" | "call" | "method_invocation" | "invocation_expression" | "binary_expression")
+            && let Some(v) = n.named_child(0).map(|v| {
+                // Ruby wraps a returned value in an argument list.
+                if v.kind() == "argument_list" && v.named_child_count() == 1 {
+                    v.named_child(0).unwrap_or(v)
+                } else {
+                    v
+                }
+            })
+            && {
+                let k = v.kind();
+                ["identifier", "variable", "call", "invocation", "binary", "expression_list", "member_access", "field_access", "selector"]
+                    .iter()
+                    .any(|w| k.contains(w))
+            }
         {
             let line = v.start_position().row as u32 + 1;
             let t = text_of(v);
@@ -312,7 +327,7 @@ pub fn run(
                 format!(
                     "`{}` does not pass on the unmutated code in the workspace, so mutants cannot be judged:\n{}",
                     run.argv.join(" "),
-                    output_tail(&r, 10)
+                    r.spawn_error.clone().unwrap_or_else(|| output_tail(&r, 10))
                 ),
                 Default::default(),
             );
@@ -511,5 +526,18 @@ mod condition_tests {
             let d: Vec<String> = sites(*lang, src, path, 1, n).iter().map(|m| m.describe()).collect();
             assert!(d.iter().any(|m| m.contains("-> `false`") || m.contains("-> `(false)`") || m.contains("-> `(0)`")), "{lang:?}: {d:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod php_probe {
+    use super::*;
+    #[test]
+    fn php_clamp_sites() {
+        let src = "<?php\nfinal class P {\n    public static function clamp(int $x, int $lo, int $hi): int\n    {\n        if ($x < $lo) {\n            return $lo;\n        }\n        return min($x, $hi);\n    }\n}\n";
+        let d: Vec<String> = sites(Lang::Php, src, "p.php", 1, 10).iter().map(|m| m.describe()).collect();
+        assert!(d.iter().any(|m| m.contains("`$lo` -> `0`")), "{d:?}");
+        assert!(d.iter().any(|m| m.contains("`min($x, $hi)` -> `0`")), "{d:?}");
+        assert!(d.iter().any(|m| m.contains("-> `{}`")), "{d:?}");
     }
 }

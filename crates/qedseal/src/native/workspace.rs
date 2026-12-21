@@ -12,8 +12,6 @@ const SKIP: &[&str] = &[
     ".qedseal",
     "target",
     "node_modules",
-    "bin",
-    "obj",
     ".gradle",
     "build",
     ".idea",
@@ -46,14 +44,29 @@ impl Workspace {
     }
 }
 
+/// Does this directory hold a .NET project (whose `bin` and `obj` are output)?
+fn dotnet_project_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|rd| {
+        rd.flatten().any(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.ends_with(".csproj") || n.ends_with(".fsproj") || n.ends_with(".vbproj")
+        })
+    })
+}
+
 fn copy_tree(from: &Path, to: &Path, top: bool) -> io::Result<()> {
     std::fs::create_dir_all(to)?;
+    let dotnet = dotnet_project_dir(from);
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
         let name_s = name.to_string_lossy();
         let ty = entry.file_type()?;
-        if ty.is_dir() && (SKIP.contains(&name_s.as_ref()) || (top && name_s == "out")) {
+        if ty.is_dir()
+            && (SKIP.contains(&name_s.as_ref())
+                || (top && name_s == "out")
+                || (dotnet && matches!(name_s.as_ref(), "bin" | "obj")))
+        {
             continue;
         }
         let dest = to.join(&name);

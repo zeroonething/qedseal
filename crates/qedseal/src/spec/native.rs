@@ -77,6 +77,11 @@ pub struct Block {
     pub end_line: u32,
     /// The block's code, between this marker and the next.
     pub text: String,
+    /// For a property run by QEDseal's own runner (`args=<types>` on the
+    /// marker): the types of the inputs QEDseal generates for it.
+    pub args: Option<Vec<ArgType>>,
+    /// The marker's `args=` text as written, for weakening checks.
+    pub args_text: Option<String>,
 }
 
 /// A parsed native spec.
@@ -126,12 +131,32 @@ fn spec_error(file: &str, line: u32, msg: impl Into<String>) -> QedError {
     QedError::new(ErrorKind::SpecInvalid, msg).at(file, Some(line))
 }
 
-/// `clamp "result is within the range"` -> ("clamp", "result is within the range").
-fn function_and_name(rest: &str) -> Option<(String, String)> {
+/// `clamp "result is within the range" args=...` ->
+/// ("clamp", "result is within the range", Some("...")).
+fn function_and_name(rest: &str) -> Option<(String, String, Option<String>)> {
     let (function, name) = rest.split_once(char::is_whitespace)?;
-    let name = name.trim();
-    let name = name.strip_prefix('"')?.strip_suffix('"')?;
-    (!function.is_empty() && !name.is_empty()).then(|| (function.to_string(), name.to_string()))
+    let name = name.trim().strip_prefix('"')?;
+    let (name, after) = name.split_once('"')?;
+    let after = after.trim();
+    let args = match after {
+        "" => None,
+        a => Some(a.strip_prefix("args=")?.trim().to_string()),
+    };
+    (!function.is_empty() && !name.is_empty()).then(|| (function.to_string(), name.to_string(), args))
+}
+
+fn parse_types(file: &str, lineno: u32, args: &str) -> QedResult<Vec<ArgType>> {
+    let mut types = Vec::new();
+    for a in split_args(args) {
+        types.push(ArgType::parse(&a).ok_or_else(|| {
+            spec_error(
+                file,
+                lineno,
+                format!("unknown argument type `{a}`: use int(lo..hi), nat(lo..hi), bool or seq(int(lo..hi), maxLen)"),
+            )
+        })?);
+    }
+    Ok(types)
 }
 
 /// Split `a, int(0..9), seq(int(0..9), 4)` at top-level commas.
@@ -163,11 +188,12 @@ pub fn parse_native(lang: Lang, file: &str, source: &str) -> QedResult<NativeSpe
     let lines: Vec<&str> = source.lines().collect();
     let mut spec = NativeSpec::default();
     // (kind, function, name, marker line index)
-    let mut open: Option<(&'static str, String, String, usize)> = None;
-    let close = |open: &mut Option<(&'static str, String, String, usize)>,
+    type Open = (&'static str, String, String, usize, Option<(Vec<ArgType>, String)>);
+    let mut open: Option<Open> = None;
+    let close = |open: &mut Option<Open>,
                      end: usize,
                      spec: &mut NativeSpec| {
-        if let Some((kind, function, name, at)) = open.take() {
+        if let Some((kind, function, name, at, args)) = open.take() {
             let body: Vec<&str> = lines[at + 1..end].to_vec();
             let last = body
                 .iter()
@@ -180,6 +206,8 @@ pub fn parse_native(lang: Lang, file: &str, source: &str) -> QedResult<NativeSpe
                 line: at as u32 + 1,
                 end_line: last as u32 + 1,
                 text: body.join("\n").trim().to_string(),
+                args_text: args.as_ref().map(|(_, t)| t.clone()),
+                args: args.map(|(a, _)| a),
             };
             match kind {
                 "property" => spec.properties.push(block),
@@ -197,14 +225,18 @@ pub fn parse_native(lang: Lang, file: &str, source: &str) -> QedResult<NativeSpe
         let rest = rest.trim();
         match word {
             "property" => {
-                let (function, name) = function_and_name(rest).ok_or_else(|| {
+                let (function, name, args) = function_and_name(rest).ok_or_else(|| {
                     spec_error(
                         file,
                         lineno,
-                        "a property marker reads `qedseal: property <function> \"<name>\"`",
+                        "a property marker reads `qedseal: property <function> \"<name>\"` (optionally followed by `args=<types>`)",
                     )
                 })?;
-                open = Some(("property", function, name, i));
+                let args = match args {
+                    Some(a) => Some((parse_types(file, lineno, &a)?, a)),
+                    None => None,
+                };
+                open = Some(("property", function, name, i, args));
             }
             "proof" => {
                 if rest.is_empty() || rest.contains(char::is_whitespace) {
@@ -214,7 +246,7 @@ pub fn parse_native(lang: Lang, file: &str, source: &str) -> QedResult<NativeSpe
                         "a proof marker reads `qedseal: proof <function>`",
                     ));
                 }
-                open = Some(("proof", rest.to_string(), String::new(), i));
+                open = Some(("proof", rest.to_string(), String::new(), i, None));
             }
             "t5" => {
                 let (function, args) = rest
@@ -234,18 +266,7 @@ pub fn parse_native(lang: Lang, file: &str, source: &str) -> QedResult<NativeSpe
                     Some((a, r)) => (a, Some(r.trim().to_string()).filter(|r| !r.is_empty())),
                     None => (args, None),
                 };
-                let mut types = Vec::new();
-                for a in split_args(args) {
-                    types.push(ArgType::parse(&a).ok_or_else(|| {
-                        spec_error(
-                            file,
-                            lineno,
-                            format!(
-                                "unknown T5 argument type `{a}`: use int(lo..hi), nat(lo..hi), bool or seq(int(lo..hi), maxLen)"
-                            ),
-                        )
-                    })?);
-                }
+                let types = parse_types(file, lineno, args)?;
                 spec.t5.push(T5 {
                     function,
                     args: types,
@@ -351,10 +372,10 @@ pub fn spec_path(lang: Lang, source: &str) -> String {
         Lang::Go => join(dir_of(source), &format!("{}_qed_test.go", stem(file_name(source)))),
         Lang::Java | Lang::Kotlin => jvm_spec(source, "QedTest"),
         Lang::Scala => jvm_spec(source, "QedSpec"),
-        Lang::Php => mirrored("tests/qed", source, "QedTest.php"),
-        Lang::Ruby => mirrored("test/qed", source, "_qed_test.rb"),
+        Lang::Php => mirrored("tests/qed", source, ".qed.php"),
+        Lang::Ruby => mirrored("test/qed", source, ".qed.rb"),
         Lang::Elixir => mirrored("test/qed", source, "_qed_test.exs"),
-        Lang::Dart => mirrored("test/qed", source, "_qed_test.dart"),
+        Lang::Dart => mirrored("test/qed", source, ".qed.dart"),
         Lang::Swift => {
             // Sources/<Target>/rest/X.swift -> Tests/<Target>Tests/Qed/rest/XQedTests.swift
             let mut parts = source.splitn(3, '/');
@@ -399,10 +420,10 @@ pub fn source_path(lang: Lang, spec: &str) -> Option<String> {
                 &format!("{base}.{ext}"),
             )
         }
-        Lang::Php => join(strip_root("tests/qed")?, &format!("{}.php", name.strip_suffix("QedTest.php")?)),
-        Lang::Ruby => join(strip_root("test/qed")?, &format!("{}.rb", name.strip_suffix("_qed_test.rb")?)),
+        Lang::Php => join(strip_root("tests/qed")?, &format!("{}.php", name.strip_suffix(".qed.php")?)),
+        Lang::Ruby => join(strip_root("test/qed")?, &format!("{}.rb", name.strip_suffix(".qed.rb")?)),
         Lang::Elixir => join(strip_root("test/qed")?, &format!("{}.ex", name.strip_suffix("_qed_test.exs")?)),
-        Lang::Dart => join(strip_root("test/qed")?, &format!("{}.dart", name.strip_suffix("_qed_test.dart")?)),
+        Lang::Dart => join(strip_root("test/qed")?, &format!("{}.dart", name.strip_suffix(".qed.dart")?)),
         Lang::Swift => {
             let base = name.strip_suffix("QedTests.swift")?;
             let mut parts = dir.splitn(4, '/');
@@ -437,10 +458,10 @@ pub fn is_spec_path(lang: Lang, path: &str) -> bool {
         Lang::Java => name.ends_with("QedTest.java"),
         Lang::Kotlin => name.ends_with("QedTest.kt"),
         Lang::Scala => name.ends_with("QedSpec.scala"),
-        Lang::Php => name.ends_with("QedTest.php"),
-        Lang::Ruby => name.ends_with("_qed_test.rb"),
+        Lang::Php => name.ends_with(".qed.php"),
+        Lang::Ruby => name.ends_with(".qed.rb"),
         Lang::Elixir => name.ends_with("_qed_test.exs"),
-        Lang::Dart => name.ends_with("_qed_test.dart"),
+        Lang::Dart => name.ends_with(".qed.dart"),
         Lang::Swift => name.ends_with("QedTests.swift"),
         _ => name.contains(".qed."),
     }
@@ -507,10 +528,10 @@ mod tests {
                 "src/test/scala/shop/PricingQedSpec.scala",
             ),
             (Lang::CSharp, "src/Shop/Pricing.cs", "src/Shop/Pricing.qed.cs"),
-            (Lang::Php, "src/Pricing.php", "tests/qed/src/PricingQedTest.php"),
-            (Lang::Ruby, "lib/shop/pricing.rb", "test/qed/lib/shop/pricing_qed_test.rb"),
+            (Lang::Php, "src/Pricing.php", "tests/qed/src/Pricing.qed.php"),
+            (Lang::Ruby, "lib/shop/pricing.rb", "test/qed/lib/shop/pricing.qed.rb"),
             (Lang::Elixir, "lib/shop/pricing.ex", "test/qed/lib/shop/pricing_qed_test.exs"),
-            (Lang::Dart, "lib/pricing.dart", "test/qed/lib/pricing_qed_test.dart"),
+            (Lang::Dart, "lib/pricing.dart", "test/qed/lib/pricing.qed.dart"),
             (
                 Lang::Swift,
                 "Sources/Shop/Pricing.swift",
@@ -531,7 +552,7 @@ mod tests {
     fn markers_parse() {
         let src = r#"package p
 // qedseal: runs=300 t4=Clamp
-// qedseal: property Clamp "stays in range"
+// qedseal: property Clamp "stays in range" args=int(0..9), bool
 func TestQedClampRange(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {})
 }
@@ -547,6 +568,7 @@ func proof() {}
         let p = &s.properties[0];
         assert_eq!((p.function.as_str(), p.name.as_str(), p.line, p.end_line), ("Clamp", "stays in range", 3, 6));
         assert!(p.text.starts_with("func TestQedClampRange"));
+        assert_eq!(p.args, Some(vec![ArgType::Int(0, 9), ArgType::Bool]));
         assert_eq!(s.proofs[0].text, "func proof() {}");
         assert_eq!(s.t5_of("Clamp").unwrap().requires.as_deref(), Some("a0 <= 5"));
         assert_eq!(

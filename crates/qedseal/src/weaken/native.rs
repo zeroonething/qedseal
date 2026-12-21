@@ -421,7 +421,7 @@ pub(super) fn extract(
             for p in &s.properties {
                 facts.properties.push(Property {
                     key: format!("{}/{}", p.function, p.name),
-                    value: normalize(&p.text),
+                    value: format!("{} args={}", normalize(&p.text), p.args_text.clone().unwrap_or_default()),
                     line: p.line,
                 });
             }
