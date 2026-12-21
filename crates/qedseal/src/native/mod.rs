@@ -332,6 +332,7 @@ fn missing_patterns(lang: Lang) -> &'static [&'static str] {
             "cannot load such file -- minitest",
             "cannot load such file -- rspec",
             "cannot load such file -- bundler",
+            "/exe/bundle (LoadError)",
         ],
         Lang::Swift => &[
             "unable to resolve module dependency: 'XCTest'",
