@@ -288,8 +288,12 @@ pub fn run(cx: &Cx, tc: &dyn Toolchain, ws: &Path, function: &FunctionRef, prope
     }
     let total_sites = all.len();
     let chosen = select(all, cx.settings.seed, cap);
-    let tests = tc.test_command(cx);
-    let build = tc.build_command(cx);
+    let mut tests = tc.test_command(cx);
+    tests.env.extend(tc.ws_env(cx));
+    let build = tc.build_command(cx).map(|mut b| {
+        b.env.extend(tc.ws_env(cx));
+        b
+    });
     // Baseline: the checks must pass on the unmutated code, and their time
     // sets each mutant's time limit.
     let base_started = Instant::now();

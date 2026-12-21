@@ -12,3 +12,20 @@ reports/
 
 # Agent worktrees (local tooling)
 .claude/worktrees/
+
+# Build output of the language fixtures
+fixtures/*/target/
+fixtures/*/build/
+fixtures/*/.gradle/
+fixtures/*/bin/
+fixtures/*/obj/
+fixtures/*/_build/
+fixtures/*/deps/
+fixtures/*/.build/
+fixtures/*/.dart_tool/
+fixtures/*/vendor/
+fixtures/*/project/target/
+fixtures/*/project/project/
+fixtures/*/.bsp/
+fixtures/*/.qedseal/
+fixtures/*/.kotlin/

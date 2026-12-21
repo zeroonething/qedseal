@@ -198,12 +198,15 @@ fn e2e(c: &Case) {
     }
     assert_eq!(cl["specLabel"], "S3", "{cl:#}");
     let t5 = c.model.is_some() && dafny();
+    if c.t4 {
+        let t4 = cl["steps"].as_array().unwrap().iter().find(|s| s["tier"] == "T4").unwrap_or_else(|| panic!("no T4 step: {cl:#}"));
+        assert_eq!(t4["verdict"], "accepted", "{}: {cl:#}", c.id);
+    }
     if t5 {
         assert_eq!(step(cl, "differential")["verdict"], "accepted", "{}: {cl:#}", c.id);
         assert_eq!(step(cl, "dafny")["verdict"], "accepted", "{}: {cl:#}", c.id);
         assert_eq!(cl["tier"], "T5", "{cl:#}");
     } else if c.t4 {
-        assert_eq!(step(cl, "t4")["verdict"], "accepted", "{}: {cl:#}", c.id);
         assert_eq!(cl["tier"], "T4", "{cl:#}");
     } else {
         assert_eq!(cl["tier"], "T2", "{cl:#}");
@@ -244,6 +247,24 @@ const GO: Case = Case {
 #[test]
 fn go_fixture() {
     e2e(&GO);
+}
+
+const RUST: Case = Case {
+    id: "rust",
+    tool: "cargo",
+    source: "src/pricing.rs",
+    spec: "src/pricing.qed.rs",
+    model: Some("src/pricing.qed.dfy"),
+    function: "clamp",
+    refactor: ("    if x > hi {\n        return hi;\n    }\n    x", "    x.min(hi)"),
+    bug: ("    if x > hi {\n        return hi;\n    }", "    if x > hi {\n        return hi - 1;\n    }"),
+    t4: true,
+    ignore: "target/",
+};
+
+#[test]
+fn rust_fixture() {
+    e2e(&RUST);
 }
 
 #[test]

@@ -14,6 +14,7 @@ pub mod server;
 pub mod workspace;
 
 mod go;
+mod rust_lang;
 
 use crate::core::exec::{ExecResult, run_process, tail, tool_verdict};
 use crate::core::syntax::Lang;
@@ -115,6 +116,11 @@ pub trait Toolchain: Sync {
     /// The project's test command (T1, and the mutation kill check).
     fn test_command(&self, cx: &Cx) -> Run;
 
+    /// Environment for runs in a workspace copy (shared build caches).
+    fn ws_env(&self, _cx: &Cx) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     /// A quick build that tells a mutant that does not compile (unviable)
     /// from one the tests kill. `None` when the test command already says so.
     fn build_command(&self, _cx: &Cx) -> Option<Run> {
@@ -170,6 +176,7 @@ pub trait Toolchain: Sync {
 pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
     Some(match lang {
         Lang::Go => &go::Go,
+        Lang::Rust => &rust_lang::Rust,
         _ => return None,
     })
 }
