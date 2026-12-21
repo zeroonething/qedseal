@@ -57,7 +57,8 @@ fn redact_result(mut r: RunResult) -> RunResult {
 }
 
 /// Subjects: the head commit, then each changed file present at head, by
-/// sha256, and qedseal.config.json when it exists at head.
+/// sha256, qedseal.config.json when it exists at head, and every Dafny model a
+/// T5 step used.
 pub fn subjects(
     root: &Path,
     result: &RunResult,
@@ -76,6 +77,19 @@ pub fn subjects(
     let config = crate::core::config::CONFIG_FILE.to_string();
     if !files.contains(&&config) {
         files.push(&config);
+    }
+    let models: Vec<String> = result
+        .claims
+        .iter()
+        .flat_map(|c| &c.steps)
+        .filter(|s| s.step == crate::ladder::dafny::STEP)
+        .filter_map(|s| s.details.get("model").and_then(|v| v.as_str()))
+        .map(str::to_string)
+        .collect();
+    for m in &models {
+        if !files.contains(&m) {
+            files.push(m);
+        }
     }
     for f in files {
         if let Some(text) = git::show(root, &result.head, f)? {

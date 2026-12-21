@@ -30,6 +30,8 @@ pub struct SpecFile {
     pub num_runs: Option<u32>,
     /// Functions whose spec opts in to the T4 check (Python specs only).
     pub t4: Vec<String>,
+    /// Functions whose spec opts in to T5 (`t5: { name: <arguments generator> }`).
+    pub t5: Vec<String>,
 }
 
 /// `src/pricing.ts` -> `src/pricing.qed.ts`.
@@ -135,24 +137,39 @@ pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
             .collect();
         functions.insert(key_name(k, source), props);
     }
-    let num_runs = arg_nodes
-        .get(1)
-        .filter(|n| n.kind() == "object")
-        .and_then(|opts| {
-            object_pairs(*opts).into_iter().find_map(|p| {
+    let opts = arg_nodes.get(1).filter(|n| n.kind() == "object");
+    let option = |name: &str| {
+        opts.and_then(|o| {
+            object_pairs(*o).into_iter().find_map(|p| {
                 let k = p.child_by_field_name("key")?;
-                let v = p.child_by_field_name("value")?;
-                (key_name(k, source) == "numRuns")
-                    .then(|| syntax::text(v, source).replace('_', "").parse::<u32>().ok())
-                    .flatten()
+                (key_name(k, source) == name).then(|| p.child_by_field_name("value"))?
             })
-        });
+        })
+    };
+    let num_runs = option("numRuns")
+        .and_then(|v| syntax::text(v, source).replace('_', "").parse::<u32>().ok());
+    let t5 = match option("t5") {
+        Some(v) if v.kind() == "object" => object_pairs(v)
+            .into_iter()
+            .filter_map(|p| p.child_by_field_name("key"))
+            .map(|k| key_name(k, source))
+            .collect(),
+        Some(v) => {
+            return Err(QedError::new(
+                ErrorKind::SpecInvalid,
+                "defineSpec's `t5` option must be an object literal: { functionName: argumentsArbitrary }",
+            )
+            .at(file, Some(syntax::start_line(v))));
+        }
+        None => Vec::new(),
+    };
     Ok(SpecFile {
         file: file.to_string(),
         hash: sha256_hex(source),
         functions,
         num_runs,
         t4: Vec::new(),
+        t5,
     })
 }
 

@@ -5,7 +5,7 @@
 //!
 //! ```python
 //! from qedseal_python import define_spec
-//! spec = define_spec(num_runs=200, t4=["clamp"])   # both optional
+//! spec = define_spec(num_runs=200, t4=["clamp"], t5={"clamp": st.tuples(...)})  # all optional
 //!
 //! @spec.property("clamp", x=st.integers())
 //! def stays_in_range(x: int) -> None:
@@ -14,7 +14,8 @@
 //!
 //! The decorator's first argument is the function the property covers (the
 //! bare method name for a method), the property's name is its `def` name, and
-//! `t4` lists the functions whose approved spec opts in to the T4 check.
+//! `t4` lists the functions whose approved spec opts in to the T4 check, and
+//! `t5` maps the functions that opt in to T5 to their arguments strategy.
 
 use super::discover::{SpecFile, SpecProperty};
 use crate::core::errors::{ErrorKind, QedError, QedResult};
@@ -134,6 +135,33 @@ pub fn parse_python_spec(file: &str, source: &str) -> QedResult<SpecFile> {
         }
         None => Vec::new(),
     };
+    let t5 = match kwargs.get("t5") {
+        Some(v) if v.kind() == "dictionary" => {
+            let mut cursor = v.walk();
+            v.named_children(&mut cursor)
+                .filter(|c| c.kind() == "pair")
+                .map(|pair| {
+                    pair.child_by_field_name("key")
+                        .and_then(|k| string_value(k, source))
+                        .ok_or_else(|| {
+                            QedError::new(
+                                ErrorKind::SpecInvalid,
+                                "define_spec(t5=...) keys must be function names as string literals",
+                            )
+                            .at(file, Some(start_line(pair)))
+                        })
+                })
+                .collect::<QedResult<Vec<String>>>()?
+        }
+        Some(v) => {
+            return Err(QedError::new(
+                ErrorKind::SpecInvalid,
+                "define_spec(t5=...) must be a dict of function name to arguments strategy",
+            )
+            .at(file, Some(start_line(*v))));
+        }
+        None => Vec::new(),
+    };
     let mut functions: BTreeMap<String, Vec<SpecProperty>> = BTreeMap::new();
     let mut cursor = root.walk();
     for node in root.named_children(&mut cursor) {
@@ -166,6 +194,7 @@ pub fn parse_python_spec(file: &str, source: &str) -> QedResult<SpecFile> {
         functions,
         num_runs,
         t4,
+        t5,
     })
 }
 

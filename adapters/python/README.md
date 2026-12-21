@@ -28,7 +28,7 @@ from hypothesis import strategies as st
 from qedseal_python import define_spec
 from shop.pricing import clamp
 
-spec = define_spec(num_runs=200, t4=["clamp"])  # both keyword arguments are optional
+spec = define_spec(num_runs=200, t4=["clamp"])  # every keyword argument is optional
 
 
 @spec.property("clamp", lo=st.integers(), x=st.integers(), hi=st.integers())
@@ -41,6 +41,17 @@ The first argument names the function; a method is named by its bare method
 name (`"total"` covers `Cart.total`). Keyword arguments are Hypothesis
 strategies per parameter; a parameter without one is drawn with
 `st.from_type` of its annotation. Properties may call `hypothesis.assume`.
+
+### T5: a proven Dafny model
+
+`define_spec(t5={"clamp": st.tuples(...)})` opts a top-level function in to
+T5. Its Dafny model sits beside the module (`src/shop/pricing.qed.dfy`, a
+top-level `function clamp(...)`) and is approved like the spec. The core proves
+it with Dafny and translates it to Python; the adapter then draws argument
+tuples from the `t5` strategy (a non-tuple value is one argument) and checks
+that the shipped `clamp` returns what the model returns on each, with the run's
+seed. Arguments and results may be `int`, `bool` and lists or tuples of them;
+other values are could-not-tell. Methods are not supported yet.
 
 ## adapterConfig
 

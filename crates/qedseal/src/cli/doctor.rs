@@ -101,6 +101,35 @@ pub fn doctor(cwd: &std::path::Path) -> DoctorReport {
                         approvals > 0,
                         format!("{approvals}"),
                     );
+                    // T5 needs Dafny wherever the repository has a model.
+                    let models = git::git(root, &["ls-files", "*.qed.dfy"]).unwrap_or_default();
+                    let models = models.lines().filter(|l| !l.trim().is_empty()).count();
+                    if models > 0 {
+                        let cfg = config.dafny();
+                        match crate::ladder::dafny::version(root, &cfg) {
+                            Some(v) => {
+                                check(
+                                    &mut checks,
+                                    "dafny",
+                                    true,
+                                    format!("{v} for {models} T5 model(s)"),
+                                );
+                                tools.push(ToolVersion {
+                                    name: "dafny".into(),
+                                    version: v,
+                                });
+                            }
+                            None => check(
+                                &mut checks,
+                                "dafny",
+                                false,
+                                format!(
+                                    "`{}` did not run; {models} T5 model(s) need Dafny 4.11.0 (see docs/dafny.md)",
+                                    cfg.command.join(" ")
+                                ),
+                            ),
+                        }
+                    }
                     match AdapterClient::spawn(root, &config) {
                         Ok(mut a) => {
                             match a.detect() {
@@ -109,7 +138,8 @@ pub fn doctor(cwd: &std::path::Path) -> DoctorReport {
                                 }
                                 Err(e) => check(&mut checks, "adapter", false, e.message),
                             }
-                            if let Ok(v) = a.tool_versions() {
+                            if let Ok(mut v) = a.tool_versions() {
+                                v.append(&mut tools);
                                 tools = v;
                             }
                             a.shutdown();

@@ -30,7 +30,7 @@ function ownRunner(): string {
  * adapter in its own node_modules, that copy is used and recorded
  * repo-relative, so a verifier's checkout re-runs the same command.
  */
-function locateRunner(root: string): { abs: string; recorded: string } {
+export function locateRunner(root: string): { abs: string; recorded: string } {
   const installed = findPackageDir(ADAPTER_NAME, root);
   if (installed !== undefined) {
     const candidate = path.join(installed, "dist", RUNNER_FILE);

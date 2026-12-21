@@ -15,7 +15,9 @@ the spec. Never report a change as verified without both.
 | T0 | types and lint | S0 | no spec |
 | T1 | existing tests | S1 | spec not approved by a human (your drafts are S1) |
 | T2 | approved properties hold and mutants die | S2 | reviewed by a human, unsigned |
-| | | S3 | approved and signed by a human |
+| T3 | the function matched its proven Dafny model on generated inputs | S3 | approved and signed by a human |
+| T4 | a symbolic check (CrossHair) covered every path | | |
+| T5 | Dafny proved the function's model against its contract | | |
 
 ## The loop
 
@@ -38,6 +40,15 @@ otherwise the CLI with `--json`.
    refuses. Then ask the human to approve it. You cannot approve specs. The
    human runs `qedseal spec approve <spec-file>` in a terminal, with their
    passphrase. Commit the spec and `.qedseal/approvals.json`.
+   For a critical function the human wants proven (T5), the spec opts it in
+   (`t5: { name: fc.tuple(...) }` in defineSpec's options, or
+   `define_spec(t5={"name": st.tuples(...)})`) and a Dafny model sits beside
+   the source as `<source>.qed.dfy`. `qedseal spec draft --function <name> --t5`
+   writes a model placeholder. Write a top-level Dafny function with the same
+   name whose `requires`/`ensures` state the contract and whose body Dafny can
+   prove; the human approves the model like a spec
+   (`qedseal spec approve <file>.qed.dfy`). Never use `assume`, `{:axiom}`,
+   `{:verify false}`, `{:extern}` or a bodyless lemma: they refuse T5.
 5. **Run the ladder.** `qedseal run --json` (or `qedseal_run`). Exit 0 is
    accepted, 1 refused, 3 could not tell.
 6. **Fix what it says.** `qedseal_explain` lists each refused or unfinished
@@ -71,7 +82,8 @@ add `.only`, remove or loosen assertions, change or remove approved properties,
 lower `numRuns`, the mutation threshold or other settings in
 `qedseal.config.json`, trust a new approval key, or add `as any`,
 `as unknown as`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` or
-`eslint-disable`. If a test or property is genuinely wrong, stop and ask the
+`eslint-disable`, or add `assume`, `{:axiom}`, `{:verify false}` or `{:extern}`
+to a Dafny model, or drop a T5 opt-in. If a test or property is genuinely wrong, stop and ask the
 human. Do not change it to make the run pass.
 
 ## Reporting
@@ -81,3 +93,6 @@ human. Do not change it to make the run pass.
   and say which step, never as a pass.
 - T2 means properties held on generated inputs and mutation testing passed. It
   is strong evidence, not a mathematical proof. Say so when it matters.
+- T5 means Dafny proved the model, and the shipped function matched the model
+  on generated inputs (T3). The proof covers the model, not the shipped code;
+  say that when you report a T5 claim.

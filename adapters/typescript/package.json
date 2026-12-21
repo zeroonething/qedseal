@@ -1,6 +1,6 @@
 {
   "name": "@qedseal/typescript",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "QEDseal adapter for TypeScript: runs tsc, eslint, the project's tests and fast-check properties, and reports results over the QEDseal adapter protocol.",
   "license": "Apache-2.0",
   "type": "module",
@@ -45,6 +45,7 @@
   },
   "dependencies": {
     "@stryker-mutator/core": "^10.1.1",
+    "bignumber.js": "^9.3.1",
     "tsx": "^4.23.16"
   },
   "devDependencies": {

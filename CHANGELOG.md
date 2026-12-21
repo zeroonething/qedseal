@@ -4,6 +4,31 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-21
+
+T5 is here. A critical function can have a Dafny model beside it that Dafny proves against its contract, and QEDseal checks the shipped TypeScript or Python function gives the same results as the proven model. A claim that gets there reads `T5/S3`. The proof covers the model, and the differential test is what ties it to the shipped code, so read it that way.
+
+### Added
+
+- T5 with Dafny ([docs/dafny.md](docs/dafny.md)). A spec opts a function in with `t5: { name: <arguments generator> }` in defineSpec's options, or `define_spec(t5={"name": <strategy>})` in Python, and its model lives beside the source as `<source>.qed.dfy`. A human approves the model like a spec, with `qedseal spec approve <file>.qed.dfy`. QEDseal runs `dafny audit` and `dafny verify` on it, translates it to JavaScript or Python, and the adapter's new `differential` step (T3) compares the shipped function with the model on the generated arguments, with the run's seed. T5 runs only after T0 to T2 (and T4 when opted in) passed and when both the spec and the model are approved.
+- An `assume`, `{:axiom}`, `{:verify false}`, `{:extern}` or a bodyless lemma or function in a model refuses T5, even in an approved model. Adding one between base and head is a new `proof-escape-added` weakening. Deleting a model or dropping a T5 opt-in is a weakening too.
+- Dafny time outs and resource limits are could-not-tell, as is a missing Dafny. The Dafny version goes into the receipt's tool versions, and the model the proof used is a sha256 subject, so a model changed afterwards fails `qedseal verify`.
+- `qedseal.config.json` takes an optional `dafny` block (`command`, `timeLimitS`, default `["dafny"]` and 30 s). A changed command or a lower time limit is a `config-weakened` finding.
+- `qedseal spec draft --function <name> --t5` (and the MCP tool's `t5` flag) writes a model placeholder that fails on purpose. `qedseal doctor` checks Dafny when the repository has a model.
+- The adapter protocol gains an optional `differential` method. The TypeScript adapter (which now ships `bignumber.js` for Dafny's JavaScript output) and the Python adapter implement it.
+- The GitHub Action installs Dafny when the repository has a `*.qed.dfy` model and caches it. New input `dafny-version` (default 4.11.0).
+
+### Changed
+
+- T3 now means differential or fuzz testing against a reference, and the comment, viewers, Agent Skill and AGENTS.md block explain T3 and T5.
+
+### Known limitations
+
+- T5 covers top-level functions whose arguments and results are ints, bools and sequences of them. Methods and other types are could-not-tell.
+- The proof covers the model, and the differential test samples the shipped function on the spec's generated inputs. Behaviour the model does not describe, such as NaN or fractions when the model uses `int`, is not covered.
+- Dafny has no Linux ARM release, so on those runners T5 is could-not-tell. Re-checking a T5 receipt needs Dafny on that machine.
+- T6 (an export to Lean or AnTT) is not in this release.
+
 ## [0.4.1] - 2026-12-21
 
 Published receipts from the default branch now verify with no extra setting.

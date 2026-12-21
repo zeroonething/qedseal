@@ -20,16 +20,20 @@ you wanted.
 | T0 | The project type-checks (`tsc --noEmit`, or mypy for Python) and the changed files pass the project's lint rules. | Anything about behaviour. |
 | T1 | The project's existing tests pass. | That the tests cover the change, or that they were any good. |
 | T2 | Every approved property held on generated inputs (fast-check or Hypothesis, fixed seed), and mutation testing of the function's own lines (Stryker or mutmut) killed at least the threshold of mutants (80% by default). | That the code is correct for inputs the properties do not describe, or for a different seed. Properties are tests over many inputs, not a proof. |
-| T3 | Reserved for fuzzing and differential testing. No adapter offers it yet. | |
+| T3 | For a function opted in to T5, the shipped function returned the same results as its proven Dafny model on every generated argument tuple the spec describes (fixed seed). | That they agree on other inputs. It is a test over many inputs, not all of them. |
 | T4 | CrossHair explored every path of every approved property of a Python function whose spec opts in, and found no input that breaks one. | Anything the properties do not say, behaviour CrossHair cannot model (it reports those as could-not-tell, not as a pass), or the code outside the function. |
-| T5-T6 | Reserved for deductive proof and kernel-checked proof. | |
+| T5 | Dafny proved the function's model (`*.qed.dfy`, approved by a human) meets its contract, with no `assume`, axiom, `{:verify false}`, extern or bodyless lemma. See [dafny.md](dafny.md). | That the shipped function is correct. The proof covers the model, and T3 is what ties the model to the shipped code. It also does not prove the contract is what you meant. |
+| T6 | Reserved for kernel-checked proof. | |
 
 A tier is reached only when it and every tier below it had at least one
 accepted step and no step that was refused or could not tell. A skipped step
 does not apply (lint with no linter configured, for example), and a tier with
 only skipped steps stops the climb, so a skipped T2 (no approved spec) leaves
-the claim at T1. T0 to T2 always run. A tier no adapter offers (T3 today) is
-passed over, and the claim says so, as in `T4/S3 (T3 not run)`.
+the claim at T1. T0 to T2 always run. A tier nothing ran at (T3 or T4 when the
+spec does not opt in) is passed over, and the claim says so, as in
+`T4/S3 (T3 not run)` or `T5/S3 (T4 not run)`. T5 needs its T3 differential step:
+if the adapter has none, that step is skipped and the claim stays below T5.
+T5 runs only when the model is approved too (S2 or S3).
 
 ### Spec labels (who stands behind the spec)
 
@@ -78,8 +82,10 @@ Between base and head QEDseal looks for tests that were deleted, removed or
 skipped (including a new `.only`), assertions that were removed or loosened,
 spec properties that were removed or changed, lower run counts, new `as any`,
 `as unknown as`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
-`eslint-disable`, a lower mutation score than the base commit's receipt, and
-weakened config. Any finding refuses the run. These are syntactic checks.
+`eslint-disable`, a lower mutation score than the base commit's receipt, a T5
+opt-in dropped, a Dafny model deleted or given an `assume`, `{:axiom}`,
+`{:verify false}` or `{:extern}`, and weakened config (including a changed
+Dafny command or a lower Dafny time limit). Any finding refuses the run. These are syntactic checks.
 A determined agent can find a weakening they do not cover, and reports of
 those are the most useful bug reports the project gets.
 
@@ -134,7 +140,8 @@ check the Sigstore signed certificate timestamp; the CLI does.
 ## What you still trust
 
 - The tools themselves: TypeScript, ESLint, your test runner, fast-check and
-  Stryker, at the versions the receipt records.
+  Stryker (or mypy, pytest, Hypothesis, mutmut and CrossHair), and Dafny with
+  its compiler for T5, at the versions the receipt records.
 - That the spec says what you meant. QEDseal can show a human approved it. It
   cannot show the human was right. Read the properties before approving them.
 - The repository's own `qedseal.config.json` at the receipt's commit, for which

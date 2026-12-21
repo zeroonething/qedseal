@@ -67,13 +67,13 @@ pub fn tools() -> Vec<Tool> {
             "qedseal_spec_draft",
             "Add a draft spec entry for a changed function to its spec file (*.qed.ts with fast-check, *.qed.py with Hypothesis). The draft fails on purpose until you write real properties; it stays S1 until a human approves it.",
             schema(
-                json!({ "function": { "type": "string", "description": "Function name, e.g. applyDiscount or Cart.total." }, "file": { "type": "string", "description": "Source file defining it, if ambiguous." }, "base": base_prop() }),
+                json!({ "function": { "type": "string", "description": "Function name, e.g. applyDiscount or Cart.total." }, "file": { "type": "string", "description": "Source file defining it, if ambiguous." }, "base": base_prop(), "t5": { "type": "boolean", "description": "Also write a Dafny model placeholder (<source>.qed.dfy) for T5; a human approves the model like a spec." } }),
                 &["function"],
             ),
         ),
         Tool::new(
             "qedseal_run",
-            "Run the assurance ladder on the committed change: T0 types and lint, T1 tests, T2 approved properties plus mutation testing, and weakening detection. Returns per-function claims (tier and spec label) and the verdict: accepted, refused, or could-not-tell. Commit first; use worktree=true only for a quick check of uncommitted work.",
+            "Run the assurance ladder on the committed change: T0 types and lint, T1 tests, T2 approved properties plus mutation testing, T4 and T5 where an approved spec opts in (T5: a Dafny model proven and differential-tested against the function), and weakening detection. Returns per-function claims (tier and spec label) and the verdict: accepted, refused, or could-not-tell. Commit first; use worktree=true only for a quick check of uncommitted work.",
             schema(
                 json!({ "base": base_prop(), "worktree": { "type": "boolean", "description": "Check uncommitted changes (cannot become a receipt)." } }),
                 &[],
@@ -187,6 +187,7 @@ impl QedMcp {
                     &f,
                     arg_str(args, "file").as_deref(),
                     base.as_deref(),
+                    arg_bool(args, "t5").unwrap_or(false),
                 )?)?)
             }
             "qedseal_run" => Ok(serde_json::to_value(run_ladder(

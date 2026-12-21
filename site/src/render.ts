@@ -173,9 +173,9 @@ export const TIER_MEANING: Record<string, string> = {
   T0: "types and lint pass",
   T1: "existing tests pass",
   T2: "approved properties hold on generated inputs and kill mutants above the threshold",
-  T3: "fuzzing and differential testing",
+  T3: "differential or fuzz testing against a reference",
   T4: "bounded model checking or SMT checks",
-  T5: "deductive proof",
+  T5: "a Dafny model is proven against the contract",
   T6: "kernel-checked proof",
 };
 

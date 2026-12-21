@@ -121,7 +121,7 @@ pub fn fork_markdown(b: &PrBundle) -> String {
 After merge, the default branch's run signs a receipt with this repository's identity. To re-check the contributor's receipt yourself: `qedseal verify --contributor --base <base>` in a checkout of the pull request.\n\n",
     );
     md.push_str(
-        "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold, T4 a bounded symbolic check covered every path. \
+        "<sub>Tiers: T0 types and lint pass, T1 existing tests pass, T2 approved properties hold and mutation score meets the threshold, T3 the shipped function matched a proven Dafny model on generated inputs, T4 a bounded symbolic check covered every path, T5 Dafny proved the model against its contract. \
 Spec labels: S0 no spec, S1 spec not approved by a human, S2 spec reviewed by a human (unsigned), S3 spec approved and signed by a human.</sub>\n",
     );
     md

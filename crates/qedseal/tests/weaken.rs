@@ -536,3 +536,73 @@ fn detect_compares_two_commits() {
     let err = detect(root, "nope-not-a-ref", &head, &changed).unwrap_err();
     assert_eq!(err.kind, qedseal::core::errors::ErrorKind::GitRefNotFound);
 }
+
+// ---------------------------------------------------------------------------
+// T5: opt-ins and Dafny models.
+// ---------------------------------------------------------------------------
+
+const T5_SPEC: &str = r#"import fc from "fast-check";
+import { defineSpec } from "@qedseal/typescript";
+export default defineSpec(
+  { clamp: { "in range": fc.property(fc.integer(), (x) => x === x) } },
+  { numRuns: 200, t5: { clamp: fc.tuple(fc.integer(), fc.integer(), fc.integer()) } },
+);
+"#;
+
+#[test]
+fn dropping_or_changing_a_t5_opt_in_is_a_weakening() {
+    let dropped = T5_SPEC.replace(
+        ", t5: { clamp: fc.tuple(fc.integer(), fc.integer(), fc.integer()) }",
+        "",
+    );
+    let f = cmp("src/m.qed.ts", Some(T5_SPEC), Some(&dropped));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(f[0].kind, PropertyRemoved);
+    assert!(f[0].message.contains("T5 opt-in for 'clamp'"), "{f:?}");
+    let narrowed = T5_SPEC.replace(
+        "fc.tuple(fc.integer(), fc.integer(), fc.integer())",
+        "fc.tuple(fc.constant(0), fc.constant(0), fc.constant(0))",
+    );
+    assert_eq!(
+        kinds("src/m.qed.ts", T5_SPEC, &narrowed),
+        vec![PropertyChanged]
+    );
+
+    let py_base = "from qedseal_python import define_spec\nspec = define_spec(t5={\"clamp\": st.tuples(a, a, a)})\n";
+    let py_head = "from qedseal_python import define_spec\nspec = define_spec()\n";
+    let f = cmp("src/m.qed.py", Some(py_base), Some(py_head));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].message.contains("T5 opt-in for 'clamp'"), "{f:?}");
+}
+
+const MODEL: &str = "function clamp(x: int, lo: int, hi: int): int\n  requires lo <= hi\n{\n  if x < lo then lo else if x > hi then hi else x\n}\n";
+
+#[test]
+fn proof_escapes_added_to_a_model_are_weakenings() {
+    let head = MODEL.replace("{\n  if", "{\n  assume lo <= hi;\n  if");
+    let f = cmp("src/m.qed.dfy", Some(MODEL), Some(&head));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(f[0].kind, ProofEscapeAdded);
+    assert_eq!(f[0].line, 4);
+    let axiom = MODEL
+        .replace("function clamp", "function {:axiom} clamp")
+        .replace(
+            "{\n  if x < lo then lo else if x > hi then hi else x\n}\n",
+            "",
+        );
+    assert_eq!(
+        kinds("src/m.qed.dfy", MODEL, &axiom),
+        vec![ProofEscapeAdded]
+    );
+    let off = MODEL.replace("function clamp", "function {:verify false} clamp");
+    assert_eq!(kinds("src/m.qed.dfy", MODEL, &off), vec![ProofEscapeAdded]);
+    // One that was already there, or only in a comment, is not new.
+    assert!(cmp("src/m.qed.dfy", Some(&head), Some(&head)).is_empty());
+    let commented = MODEL.replace("{\n  if", "{\n  // assume lo <= hi;\n  if");
+    assert!(cmp("src/m.qed.dfy", Some(MODEL), Some(&commented)).is_empty());
+    let deleted = cmp("src/m.qed.dfy", Some(MODEL), None);
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0].kind, SpecDeleted);
+    // Other files with a .dfy extension are not models.
+    assert!(cmp("src/other.dfy", Some(MODEL), Some(&head)).is_empty());
+}

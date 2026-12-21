@@ -170,7 +170,7 @@ document.getElementById("recheck").onclick = async () => {
 <h1>QEDseal receipt <code>{short}</code></h1>
 <p class="meta">{receipt} · commit <code>{head}</code> · base <code>{base}</code> · adapter {adapter} · created {created}</p>
 <p><b>Overall:</b> <span class="{vc}">{verdict}</span>. <b>Signature:</b> {status} Signed by <code>{signer}</code>.</p>
-<p class="legend">Each claim reads as tier/spec label. The tier says how far up the ladder the function got (T0 types and lint, T1 tests, T2 approved properties plus mutation testing, T4 a bounded symbolic check that covered every path; a tier no adapter offers, such as T3, is shown as not run). The spec label says how much a human stands behind the spec (S0 none, S1 not approved, S2 reviewed, S3 approved and signed). A claim is never stronger than either half.</p>
+<p class="legend">Each claim reads as tier/spec label. The tier says how far up the ladder the function got (T0 types and lint, T1 tests, T2 approved properties plus mutation testing, T3 the shipped function matched a proven Dafny model on generated inputs, T4 a bounded symbolic check that covered every path, T5 Dafny proved the model against its contract; the proof covers the model and T3 ties it to the code; a tier nothing ran at is shown as not run). The spec label says how much a human stands behind the spec (S0 none, S1 not approved, S2 reviewed, S3 approved and signed). A claim is never stronger than either half.</p>
 {claims}
 <h2>Weakened evidence</h2>
 {weakenings}

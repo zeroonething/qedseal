@@ -98,6 +98,7 @@ version is already there. The rest works the same as for TypeScript.
 | `comment` | `true` | Post or update the pull request comment. |
 | `publish` | `false` | Publish the signed receipt to the repository's `qedseal-receipts` branch on pushes to the default branch. Needs `contents: write`. See [Publishing receipts](#publishing-receipts). |
 | `version` | the action's version | The qedseal version to install. When it is not on npm yet, the action builds it from its own source with cargo. |
+| `dafny-version` | `4.11.0` | The Dafny version to install for T5 when the repository has a `*.qed.dfy` model. It is downloaded from the official release and cached, and skipped when there is no model. See [dafny.md](dafny.md). |
 | `github-token` | `github.token` | The token used for the comment. |
 
 Outputs: `verdict` (accepted, refused or could-not-tell), `receipt` (the

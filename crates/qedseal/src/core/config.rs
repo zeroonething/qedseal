@@ -57,6 +57,34 @@ pub struct VerifyConfig {
     pub install_command: Vec<String>,
 }
 
+/// How the core runs Dafny for T5. Absent from the config means the defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DafnyConfig {
+    #[serde(default = "default_dafny_command")]
+    pub command: Vec<String>,
+    /// Seconds Dafny may spend on each verification task (`--verification-time-limit`).
+    #[serde(default = "default_dafny_time_limit")]
+    pub time_limit_s: u32,
+}
+
+fn default_dafny_command() -> Vec<String> {
+    vec!["dafny".into()]
+}
+
+fn default_dafny_time_limit() -> u32 {
+    30
+}
+
+impl Default for DafnyConfig {
+    fn default() -> Self {
+        DafnyConfig {
+            command: default_dafny_command(),
+            time_limit_s: default_dafny_time_limit(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QedConfig {
@@ -75,6 +103,8 @@ pub struct QedConfig {
     /// Opaque settings passed to the adapter unchanged (e.g. tsconfig, testCommand).
     #[serde(default)]
     pub adapter_config: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dafny: Option<DafnyConfig>,
 }
 
 impl QedConfig {
@@ -96,6 +126,7 @@ impl QedConfig {
                 install_command: vec!["npm".into(), "ci".into()],
             },
             adapter_config: serde_json::json!({}),
+            dafny: None,
         }
     }
 
@@ -177,6 +208,11 @@ impl QedConfig {
         } else {
             Self::typescript_default()
         }
+    }
+
+    /// Dafny settings, with defaults when the config has none.
+    pub fn dafny(&self) -> DafnyConfig {
+        self.dafny.clone().unwrap_or_default()
     }
 
     pub fn trusted(&self, role: KeyRole) -> impl Iterator<Item = &TrustedKey> {

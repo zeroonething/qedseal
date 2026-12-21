@@ -232,6 +232,13 @@ fn extract_properties(path: &str, src: &str) -> Vec<Property> {
             line: 1,
         });
     }
+    for f in &spec.t5 {
+        out.push(Property {
+            key: format!("t5:{f}"),
+            value: String::new(),
+            line: 1,
+        });
+    }
     out
 }
 
