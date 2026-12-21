@@ -378,8 +378,15 @@ fn a_missing_toolchain_is_could_not_tell() {
     repo.edit(GO.source, GO.refactor.0, GO.refactor.1);
     repo.commit("refactor clamp");
     let base = repo.base.clone();
-    // git stays reachable; the Go toolchain does not.
-    let (code, v) = repo.json_env(&["run", "--base", &base], &[("PATH", "/usr/bin:/bin")]);
+    // Only git is reachable. (Some systems keep `go` in /usr/bin beside it.)
+    let bin = tempfile::tempdir().unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("git"))
+        .find(|p| p.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(git, bin.path().join("git")).unwrap();
+    let path = bin.path().display().to_string();
+    let (code, v) = repo.json_env(&["run", "--base", &base], &[("PATH", &path)]);
     assert_eq!(v["verdict"], "could-not-tell", "{v:#}");
     assert_eq!(code, 3, "{v:#}");
     let cl = claim(&v, "Clamp");
@@ -493,7 +500,7 @@ const RUBY: Case = Case {
     bug: ("        return hi\n", "        return hi - 1\n"),
     t4: false,
     ignore: "",
-    install: &[],
+    install: &[&["bundle", "install", "--quiet"]],
 };
 
 #[test]

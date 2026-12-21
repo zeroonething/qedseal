@@ -164,6 +164,9 @@ impl Toolchain for Php {
                 ));
             }
         }
+        if ws.join("composer.json").exists() && !ws.join("vendor/autoload.php").exists() {
+            return Err("vendor/autoload.php is missing: run composer install".into());
+        }
         let autoload = if ws.join("vendor/autoload.php").exists() {
             "require __DIR__ . '/vendor/autoload.php';\n"
         } else {

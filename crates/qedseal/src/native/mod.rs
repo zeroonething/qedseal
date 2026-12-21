@@ -231,6 +231,108 @@ pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
     })
 }
 
+/// Output that means a dependency or tool is missing or could not be fetched,
+/// so the run says nothing about the code: could-not-tell, never a refusal.
+fn missing_patterns(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Go => &[
+            "no required module provides package",
+            "missing go.sum entry",
+            "cannot find module providing package",
+            "dial tcp",
+        ],
+        Lang::Rust => &[
+            "no matching package named",
+            "failed to download",
+            "failed to get `",
+            "crate or module `proptest`",
+            "unresolved import `proptest`",
+            "can't find crate for `proptest`",
+            "no such command: `clippy`",
+            "no such command: `kani`",
+            "is not installed for the toolchain",
+        ],
+        Lang::Java | Lang::Kotlin => &[
+            "Could not resolve",
+            "Could not transfer artifact",
+            "package net.jqwik.api does not exist",
+            "nresolved reference 'jqwik'",
+            "nresolved reference: jqwik",
+            "Unable to locate a Java Runtime",
+            "JAVA_HOME is not",
+        ],
+        Lang::Scala => &[
+            "ResolveException",
+            "error downloading",
+            "scalacheck is not a member of",
+            "Unable to locate a Java Runtime",
+        ],
+        Lang::CSharp => &[
+            "error NU1",
+            "namespace name 'FsCheck' could not be found",
+            "A compatible .NET SDK was not found",
+        ],
+        Lang::Php => &["vendor/autoload.php", "Could not open input file: vendor/"],
+        Lang::Ruby => &[
+            "Bundler::GemNotFound",
+            "Could not find gem",
+            "cannot load such file -- minitest",
+            "cannot load such file -- rspec",
+            "cannot load such file -- bundler",
+        ],
+        Lang::Swift => &[
+            "unable to resolve module dependency: 'XCTest'",
+            "unable to resolve module dependency: 'Testing'",
+            "no such module 'XCTest'",
+            "no such module 'Testing'",
+            "plugin for module 'TestingMacros' not found",
+            "failed to clone repository",
+        ],
+        Lang::Dart => &[
+            "Could not find package",
+            "No pubspec.lock file found",
+            "Target of URI doesn't exist: 'package:test/",
+            "Couldn't resolve the package 'test'",
+        ],
+        Lang::Elixir => &[
+            "Unchecked dependencies for environment",
+            "Can't continue due to errors on dependencies",
+            "Could not find Hex",
+        ],
+        Lang::C | Lang::Cpp | Lang::TypeScript | Lang::Python => &[],
+    }
+}
+
+/// The verdict of a tool's run: like [`tool_verdict`], except that a missing
+/// tool inside a shell command (exit 126 or 127) and a missing dependency are
+/// could-not-tell.
+pub fn run_verdict(lang: Lang, r: &ExecResult) -> Verdict {
+    let v = tool_verdict(r);
+    if v != Verdict::Refused {
+        return v;
+    }
+    if matches!(r.exit_code, Some(126 | 127)) {
+        return Verdict::CouldNotTell;
+    }
+    let missing = missing_patterns(lang)
+        .iter()
+        .any(|p| r.stdout.contains(p) || r.stderr.contains(p));
+    if missing { Verdict::CouldNotTell } else { v }
+}
+
+/// Why a run that could not tell did not finish.
+pub fn unfinished(tc: &dyn Toolchain, r: &ExecResult, timeout_ms: u64) -> String {
+    if r.timed_out {
+        return format!("did not finish within {}s", timeout_ms / 1000);
+    }
+    let why = match (&r.spawn_error, r.exit_code) {
+        (Some(e), _) => e.clone(),
+        (None, None) => "killed by a signal".into(),
+        (None, Some(_)) => format!("a tool or dependency is missing:\n{}\n", output_tail(r, 6)),
+    };
+    format!("could not run: {why}. {}", tc.install_hint())
+}
+
 pub fn step(tier: Tier, id: &str, verdict: Verdict, summary: impl Into<String>) -> StepResult {
     StepResult {
         tier,
@@ -253,7 +355,7 @@ pub fn output_tail(r: &ExecResult, n: usize) -> String {
 /// another exit refused, a timeout or a missing tool could-not-tell.
 pub fn tool_step(cx: &Cx, tc: &dyn Toolchain, tier: Tier, id: &str, run: &Run) -> StepResult {
     let r = run.exec(&cx.root, cx.timeout());
-    let verdict = tool_verdict(&r);
+    let verdict = run_verdict(tc.lang(), &r);
     let what = run.argv.join(" ");
     let summary = match verdict {
         Verdict::Accepted => format!("`{what}` passed"),
@@ -262,16 +364,9 @@ pub fn tool_step(cx: &Cx, tc: &dyn Toolchain, tier: Tier, id: &str, run: &Run) -
             r.exit_code.unwrap_or(-1),
             output_tail(&r, 15)
         ),
-        _ if r.timed_out => format!(
-            "`{what}` did not finish within {}s",
-            cx.settings.step_timeout_ms / 1000
-        ),
         _ => format!(
-            "`{what}` could not run: {}. {}",
-            r.spawn_error
-                .clone()
-                .unwrap_or_else(|| "killed by a signal".into()),
-            tc.install_hint()
+            "`{what}` {}",
+            unfinished(tc, &r, cx.settings.step_timeout_ms)
         ),
     };
     let mut s = step(tier, id, verdict, summary);
@@ -547,6 +642,61 @@ mod param_tests {
         assert_eq!(
             param_types(Lang::Scala, sc, "Pricing.scala", "Pricing.clamp").unwrap(),
             vec!["Int", "Int", "Int"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod missing_tests {
+    use super::*;
+
+    fn exit(code: i32, stderr: &str) -> ExecResult {
+        ExecResult {
+            exit_code: Some(code),
+            stdout: String::new(),
+            stderr: stderr.into(),
+            timed_out: false,
+            spawn_error: None,
+            duration_ms: 1,
+        }
+    }
+
+    #[test]
+    fn a_missing_dependency_is_never_a_refusal() {
+        for (lang, out) in [
+            (
+                Lang::Ruby,
+                "Could not find rake-13.4.2 in locally installed gems (Bundler::GemNotFound)",
+            ),
+            (
+                Lang::Go,
+                "clamp_qed_test.go:9:2: no required module provides package pgregory.net/rapid",
+            ),
+            (
+                Lang::Rust,
+                "error[E0433]: failed to resolve: use of unresolved module or unlinked crate or module `proptest`",
+            ),
+            (Lang::Java, "[ERROR] package net.jqwik.api does not exist"),
+            (Lang::Elixir, "Unchecked dependencies for environment test:"),
+            (Lang::Swift, "error: no such module 'XCTest'"),
+        ] {
+            assert_eq!(
+                run_verdict(lang, &exit(1, out)),
+                Verdict::CouldNotTell,
+                "{lang:?}"
+            );
+        }
+        assert_eq!(
+            run_verdict(Lang::C, &exit(127, "sh: cmake: not found")),
+            Verdict::CouldNotTell
+        );
+        assert_eq!(
+            run_verdict(Lang::Ruby, &exit(1, "1 failure")),
+            Verdict::Refused
+        );
+        assert_eq!(
+            run_verdict(Lang::C, &exit(2, "clamp.c:3:1: error: expected")),
+            Verdict::Refused
         );
     }
 }

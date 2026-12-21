@@ -123,7 +123,8 @@ runs:
 
     - name: Set up Swift
       if: steps.toolchain.outputs.need-swift == 'true'
-      uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install-swift.sh"
 
     - name: Install what the adapter needs beyond the language
       shell: bash

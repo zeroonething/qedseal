@@ -228,7 +228,8 @@ jobs:
         name: CBMC (T4)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq cbmc
       - if: matrix.lang == 'swift'
-        uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+        name: Swift (preinstalled on the runner)
+        run: bash scripts/action/install-swift.sh
       - if: matrix.lang == 'dart'
         uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
       - if: matrix.lang == 'elixir'

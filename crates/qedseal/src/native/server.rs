@@ -5,7 +5,6 @@ use super::workspace::Workspace;
 use super::{
     Cx, Model, Toolchain, inputs, mutate, runs_for, seed_env, short_name, step, tool_versions,
 };
-use crate::core::exec::tool_verdict;
 use crate::core::syntax::Lang;
 use crate::core::types::{
     FunctionRef, RunCommand, RunSettings, SpecRef, StepResult, Tier, Verdict,
@@ -224,7 +223,7 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
     };
     run.env.extend(seed_env(cx.settings.seed, runs));
     let r = run.exec(ws.path(), cx.timeout());
-    let verdict = tool_verdict(&r);
+    let verdict = super::run_verdict(tc.lang(), &r);
     let noun = if n == 1 { "property" } else { "properties" };
     let summary = match verdict {
         Verdict::Accepted => format!(
@@ -246,14 +245,9 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
                 ),
             }
         }
-        _ if r.timed_out => format!(
-            "the properties did not finish within {}s",
-            cx.settings.step_timeout_ms / 1000
-        ),
         _ => format!(
-            "the properties could not run: {}. {}",
-            r.spawn_error.clone().unwrap_or_default(),
-            tc.install_hint()
+            "the properties {}",
+            super::unfinished(tc, &r, cx.settings.step_timeout_ms)
         ),
     };
     let mut props = step(Tier::T2, "properties", verdict, summary);
