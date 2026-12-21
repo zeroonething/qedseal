@@ -29,3 +29,6 @@ fixtures/**/project/project/
 fixtures/**/.bsp/
 fixtures/**/.qedseal/
 fixtures/**/.kotlin/
+fixtures/**/.phpunit.result.cache
+fixtures/**/.phpunit.cache/
+fixtures/**/.jqwik-database

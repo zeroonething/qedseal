@@ -371,7 +371,7 @@ const PHP: Case = Case {
     ),
     bug: ("            return $hi;", "            return $hi - 1;"),
     t4: false,
-    ignore: "vendor/",
+    ignore: "vendor/\n.phpunit.result.cache\n.phpunit.cache/",
     install: &[&["composer", "install", "--quiet", "--no-interaction"]],
 };
 
