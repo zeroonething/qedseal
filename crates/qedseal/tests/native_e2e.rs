@@ -850,3 +850,73 @@ fn c_exit_is_not_proved() {
     assert_eq!(t4["verdict"], "refused", "{cl:#}");
     assert!(t4["summary"].as_str().unwrap().contains("exit"), "{t4:#}");
 }
+
+/// A function specified in the second Properties object of a spec file is
+/// checked by that object, not by the first one passing.
+#[test]
+fn scala_second_properties_object_is_checked() {
+    let Some(repo) = setup_with(&SCALA, |root| {
+        let spec = root.join(SCALA.spec);
+        let text = std::fs::read_to_string(&spec).unwrap();
+        std::fs::write(
+            &spec,
+            text + "\nobject DiscountQedSpec extends Properties(\"Discount\") {\n  // qedseal: property discount \"never above the price\"\n  property(\"never above the price\") = forAll(Gen.choose(1, 1000), Gen.choose(1, 100)) { (c, p) =>\n    Pricing.discount(c, p) <= c\n  }\n}\n",
+        )
+        .unwrap();
+    }) else {
+        return;
+    };
+    repo.edit(
+        SCALA.source,
+        "    cents - cents * p / 100",
+        "    cents + cents * p / 100 + 1",
+    );
+    repo.commit("break discount");
+    let (_, v) = repo.run();
+    let cl = claim(&v, "Pricing.discount");
+    assert_eq!(step(cl, "properties")["verdict"], "refused", "{cl:#}");
+}
+
+/// A build told to ignore test failures exits 0. The report still says the
+/// property failed.
+#[test]
+fn java_ignored_failures_are_not_a_pass() {
+    let Some(repo) = setup_with(&JAVA, |root| {
+        let pom = root.join("pom.xml");
+        let text = std::fs::read_to_string(&pom).unwrap();
+        std::fs::write(
+            &pom,
+            text.replace(
+                "    <maven.compiler.release>",
+                "    <maven.test.failure.ignore>true</maven.test.failure.ignore>\n    <maven.compiler.release>",
+            ),
+        )
+        .unwrap();
+    }) else {
+        return;
+    };
+    repo.edit(JAVA.source, JAVA.bug.0, JAVA.bug.1);
+    repo.commit("off by one");
+    let (_, v) = repo.run();
+    let cl = claim(&v, JAVA.function);
+    assert_ne!(step(cl, "properties")["verdict"], "accepted", "{cl:#}");
+    assert_ne!(v["verdict"], "accepted", "{v:#}");
+}
+
+/// The same seed gives the same mutation score, though Mix compares
+/// timestamps by the second. `cond`'s `true` clause has to be killed each time.
+#[test]
+fn elixir_mutation_scores_are_stable() {
+    let Some(repo) = setup(&ELIXIR) else { return };
+    repo.edit(ELIXIR.source, "      true -> x\n", "      true -> x + 0\n");
+    repo.commit("touch clamp");
+    let scores: Vec<Value> = (0..3)
+        .map(|_| {
+            let (_, v) = repo.run();
+            step(claim(&v, ELIXIR.function), "mutation")["details"].clone()
+        })
+        .collect();
+    assert_eq!(scores[0], scores[1]);
+    assert_eq!(scores[1], scores[2]);
+    assert_ne!(scores[0]["killed"], 0, "{:#}", scores[0]);
+}

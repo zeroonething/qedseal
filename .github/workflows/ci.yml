@@ -163,7 +163,7 @@ jobs:
           - { lang: csharp, tests: "csharp_", dafny: true }
           - { lang: php, tests: "php_", dafny: false }
           - { lang: ruby, tests: "ruby_", dafny: false }
-          - { lang: c, tests: "c_fixture", dafny: false }
+          - { lang: c, tests: "c_fixture c_exit c_helper", dafny: false }
           - { lang: cpp, tests: "cpp_", dafny: false }
           - { lang: scala, tests: "scala_", dafny: true }
           - { lang: swift, tests: "swift_", dafny: false }

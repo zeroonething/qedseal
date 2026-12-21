@@ -11,12 +11,7 @@
   </style>
   <rect width="880" height="470" rx="14" fill="#ffffff"/>
   <text x="40" y="38" class="head">STRONGER EVIDENCE</text>
-  <path d="M24 440 L24 52" stroke="#8c959f" stroke-width="2" marker-end="url(#up)"/>
-  <defs>
-    <marker id="up" markerWidth="10" markerHeight="10" refX="5" refY="2" orient="auto">
-      <path d="M0 8 L5 0 L10 8" fill="none" stroke="#8c959f" stroke-width="2"/>
-    </marker>
-  </defs>
+  <path d="M24 440 L24 50 M18 58 L24 50 L30 58" fill="none" stroke="#8c959f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 
   <g transform="translate(40,56)">
     <rect x="0" y="0" width="64" height="44" rx="8" fill="#6e40c9"/>
