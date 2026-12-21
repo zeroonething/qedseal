@@ -7,6 +7,7 @@ import { ConfigError, detect, findPackageDir, packageVersion, resolveConfig } fr
 import { runT0 } from "./t0.js";
 import { runT1 } from "./t1.js";
 import { runT2 } from "./t2.js";
+import { runDifferential } from "./differential.js";
 import type {
   AdapterConfig,
   ErrorKind,
@@ -18,6 +19,7 @@ import type {
   SpecRef,
   StepParams,
   T2Params,
+  DifferentialParams,
   ToolVersion,
 } from "./types.js";
 
@@ -124,6 +126,16 @@ function t2Params(params: Obj): T2Params {
   };
 }
 
+function differentialParams(params: Obj): DifferentialParams {
+  const model = asObject(params.model, "params.model");
+  for (const key of ["file", "name", "path"] as const) {
+    if (typeof model[key] !== "string" || model[key] === "") {
+      throw new ProtocolError("usage", `params.model.${key} must be a non-empty string`);
+    }
+  }
+  return { ...t2Params(params), model: model as unknown as DifferentialParams["model"] };
+}
+
 // ---------------------------------------------------------------------------
 // Methods
 // ---------------------------------------------------------------------------
@@ -144,7 +156,7 @@ export function toolVersions(root: string, adapterConfig: AdapterConfig): ToolVe
   const names = ["typescript", "eslint"];
   const runner = testRunnerOf(cfg.testCommand);
   if (runner !== undefined) names.push(runner);
-  names.push("fast-check", "@stryker-mutator/core");
+  names.push("fast-check", "@stryker-mutator/core", "bignumber.js");
   for (const name of names) {
     // The project's own copy first; the adapter's own dependency otherwise.
     const dir = findPackageDir(name, root) ?? findPackageDir(name, moduleDir);
@@ -167,13 +179,15 @@ export async function dispatch(method: string, rawParams: unknown): Promise<unkn
       return runT1(stepParams(params));
     case "t2":
       return runT2(t2Params(params));
+    case "differential":
+      return runDifferential(differentialParams(params));
     case "shutdown":
       return {};
     default:
       throw new ProtocolError(
         "usage",
         `unknown method: ${method}`,
-        "methods are detect, toolVersions, t0, t1, t2, shutdown",
+        "methods are detect, toolVersions, t0, t1, t2, differential, shutdown",
       );
   }
 }
