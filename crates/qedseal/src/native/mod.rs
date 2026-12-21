@@ -13,6 +13,8 @@ pub mod mutate;
 pub mod server;
 pub mod workspace;
 
+mod dotnet;
+pub use dotnet::ensure_spec_exclusion;
 mod go;
 mod jvm;
 mod rust_lang;
@@ -187,6 +189,7 @@ pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
         Lang::Rust => &rust_lang::Rust,
         Lang::Java => &jvm::JAVA,
         Lang::Kotlin => &jvm::KOTLIN,
+        Lang::CSharp => &dotnet::DotNet,
         _ => return None,
     })
 }
@@ -373,4 +376,77 @@ mod param_tests {
         let sc = "object Pricing {\n  def clamp(x: Int, lo: Int, hi: Int): Int = x\n}\n";
         assert_eq!(param_types(Lang::Scala, sc, "Pricing.scala", "Pricing.clamp").unwrap(), vec!["Int", "Int", "Int"]);
     }
+}
+
+/// Rewrite each annotation `head` matches (`@Property`, `[Property`) and its
+/// optional parenthesised arguments, balanced, with `build(name, args)`:
+/// `args` are its top-level comma-separated arguments.
+pub fn rewrite_annotations(text: &str, head: &regex::Regex, build: impl Fn(&str, &[String]) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for m in head.find_iter(text) {
+        if m.start() < at {
+            continue;
+        }
+        out.push_str(&text[at..m.start()]);
+        let mut end = m.end();
+        let rest = &text[end..];
+        let ws = rest.len() - rest.trim_start().len();
+        let mut args = Vec::new();
+        if rest[ws..].starts_with('(') {
+            let open = end + ws;
+            let mut depth = 0i32;
+            let mut close = None;
+            let mut quote: Option<char> = None;
+            for (i, ch) in text[open..].char_indices() {
+                match (quote, ch) {
+                    (Some(q), c) if c == q => quote = None,
+                    (Some(_), _) => {}
+                    (None, '"' | '\'') => quote = Some(ch),
+                    (None, '(' | '[' | '{') => depth += 1,
+                    (None, ')' | ']' | '}') => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = Some(open + i);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(c) = close {
+                args = split_top(&text[open + 1..c]);
+                end = c + 1;
+            }
+        }
+        out.push_str(&build(m.as_str(), &args));
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// Split at top-level commas (outside brackets and quotes), trimmed, empty dropped.
+pub fn split_top(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut cur = String::new();
+    for ch in s.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(ch),
+            (None, '(' | '[' | '{' | '<') => depth += 1,
+            (None, ')' | ']' | '}' | '>') => depth -= 1,
+            (None, ',') if depth == 0 => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(ch);
+    }
+    out.push(cur);
+    out.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()
 }

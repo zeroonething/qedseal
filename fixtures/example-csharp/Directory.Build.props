@@ -1,0 +1,7 @@
+<Project>
+  <!-- QEDseal specs (*.qed.cs) are test code: QEDseal compiles them into the
+       test project when it runs them, never into the shipped assembly. -->
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/*.qed.cs</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

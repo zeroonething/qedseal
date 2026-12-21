@@ -289,6 +289,11 @@ pub fn init_repo(cwd: &Path, opts: &InitOptions) -> QedResult<InitReport> {
     };
 
     save_config(&root, &config)?;
+    if config.adapter.id == "csharp" && crate::native::ensure_spec_exclusion(&root)? {
+        next.push(
+            "commit Directory.Build.props: it now keeps *.qed.cs specs out of the shipped assemblies".to_string(),
+        );
+    }
     std::fs::create_dir_all(root.join(STATE_DIR))?;
     // Approvals and receipts are committed; the last-run cache is not.
     let state_ignore = root.join(STATE_DIR).join(".gitignore");

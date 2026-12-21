@@ -321,3 +321,24 @@ const KOTLIN: Case = Case {
 fn kotlin_fixture() {
     e2e(&KOTLIN);
 }
+
+const CSHARP: Case = Case {
+    id: "csharp",
+    tool: "dotnet",
+    source: "src/Shop/Pricing.cs",
+    spec: "src/Shop/Pricing.qed.cs",
+    model: Some("src/Shop/Pricing.qed.dfy"),
+    function: "Pricing.Clamp",
+    refactor: (
+        "        if (x > hi)\n        {\n            return hi;\n        }\n        return x;",
+        "        return Math.Min(x, hi);",
+    ),
+    bug: ("            return hi;", "            return hi - 1;"),
+    t4: false,
+    ignore: "bin/\nobj/",
+};
+
+#[test]
+fn csharp_fixture() {
+    e2e(&CSHARP);
+}

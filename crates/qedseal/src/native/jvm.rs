@@ -63,26 +63,16 @@ pub fn package_of(source: &str) -> Option<String> {
 
 /// Rewrite every `@Property(...)` so it runs with this seed and run count.
 pub fn pin_properties(spec: &str, seed: u64, runs: u32) -> String {
-    let re = Regex::new(r"@Property\b(\s*\(([^)]*)\))?").expect("regex");
-    re.replace_all(spec, |c: &regex::Captures<'_>| {
-        let kept: Vec<String> = c
-            .get(2)
-            .map(|a| a.as_str())
-            .unwrap_or("")
-            .split(',')
-            .map(str::trim)
-            .filter(|a| !a.is_empty())
-            .filter(|a| {
-                let key = a.split('=').next().unwrap_or("").trim();
-                !matches!(key, "seed" | "tries" | "afterFailure")
-            })
-            .map(String::from)
-            .collect();
-        let mut args = vec![format!("seed = \"{seed}\""), format!("tries = {runs}")];
-        args.extend(kept);
-        format!("@Property({})", args.join(", "))
+    let head = Regex::new(r"@Property\b").expect("regex");
+    super::rewrite_annotations(spec, &head, |_, args| {
+        let mut out = vec![format!("seed = \"{seed}\""), format!("tries = {runs}")];
+        out.extend(
+            args.iter()
+                .filter(|a| !matches!(a.split('=').next().unwrap_or("").trim(), "seed" | "tries" | "afterFailure"))
+                .cloned(),
+        );
+        format!("@Property({})", out.join(", "))
     })
-    .into_owned()
 }
 
 impl Jvm {
