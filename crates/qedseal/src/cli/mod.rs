@@ -6,6 +6,7 @@ use crate::core::output::{Globals, emit_error};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+pub mod adapter;
 pub mod comment;
 pub mod doctor;
 pub mod fetch;
@@ -68,6 +69,9 @@ pub enum Commands {
     Mcp(mcp::Args),
     /// Report versions, adapter detection and signing mode.
     Doctor(doctor::Args),
+    /// Run a built-in language adapter on stdin/stdout (started by `qedseal run`).
+    #[command(hide = true)]
+    Adapter(adapter::Args),
 }
 
 pub fn not_implemented(cmd: &str) -> QedError {
@@ -92,6 +96,7 @@ fn dispatch(cli: Cli, g: &Globals) -> QedResult<i32> {
         Commands::View(a) => view::run(a, g),
         Commands::Mcp(a) => mcp::run(a, g),
         Commands::Doctor(a) => doctor::run(a, g),
+        Commands::Adapter(a) => adapter::run(a, g),
     }
 }
 

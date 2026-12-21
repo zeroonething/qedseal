@@ -10,6 +10,7 @@ pub mod core;
 pub mod crypto;
 pub mod ladder;
 pub mod mcp;
+pub mod native;
 pub mod receipt;
 pub mod registry;
 pub mod report;

@@ -2,6 +2,7 @@
 //! adapter owns.
 
 use super::errors::{ErrorKind, QedError, QedResult};
+use super::syntax::Lang;
 use super::types::RunSettings;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -181,19 +182,144 @@ impl QedConfig {
         }
     }
 
-    /// The default config for an adapter id QEDseal ships (`typescript`, `python`).
+    /// A language served by an adapter built into the `qedseal` binary:
+    /// `qedseal adapter <id>`, and the command that fetches the project's
+    /// dependencies in a fresh checkout before `qedseal verify` re-runs claims.
+    pub fn native_default(lang: Lang, root: &Path) -> Self {
+        let has = |f: &str| root.join(f).exists();
+        let install: &[&str] = match lang {
+            Lang::Go => &["go", "mod", "download"],
+            Lang::Rust => &["cargo", "fetch"],
+            Lang::Java | Lang::Kotlin if has("pom.xml") => {
+                &["mvn", "-q", "-B", "dependency:resolve"]
+            }
+            Lang::Java | Lang::Kotlin if has("gradlew") => {
+                &["./gradlew", "--quiet", "dependencies"]
+            }
+            Lang::Java | Lang::Kotlin => &["gradle", "--quiet", "dependencies"],
+            Lang::Scala => &["sbt", "-batch", "update"],
+            Lang::CSharp => &["dotnet", "restore"],
+            Lang::Php => &["composer", "install", "--no-interaction"],
+            Lang::Ruby => &["bundle", "install"],
+            Lang::Swift => &["swift", "package", "resolve"],
+            Lang::Dart
+                if has("pubspec.yaml")
+                    && std::fs::read_to_string(root.join("pubspec.yaml"))
+                        .is_ok_and(|t| t.contains("flutter:")) =>
+            {
+                &["flutter", "pub", "get"]
+            }
+            Lang::Dart => &["dart", "pub", "get"],
+            Lang::Elixir => &["mix", "deps.get"],
+            _ => &[],
+        };
+        QedConfig {
+            adapter: AdapterConfig {
+                id: lang.id().into(),
+                command: vec!["qedseal".into(), "adapter".into(), lang.id().into()],
+            },
+            verify: VerifyConfig {
+                install_command: install.iter().map(|s| s.to_string()).collect(),
+            },
+            ..Self::typescript_default()
+        }
+    }
+
+    /// The default config for an adapter id QEDseal ships.
     pub fn for_adapter(id: &str, root: &Path) -> Option<Self> {
         match id {
             "typescript" => Some(Self::typescript_default()),
             "python" => Some(Self::python_default(root)),
-            _ => None,
+            other => Lang::from_id(other)
+                .filter(|l| l.is_native())
+                .map(|l| Self::native_default(l, root)),
         }
     }
 
-    /// The default config for a project, by its files: Python when it has
+    /// The language a project is written in, by its build files, for the
+    /// languages built-in adapters serve. `None` leaves the choice to the
+    /// TypeScript/Python rule.
+    pub fn native_language(root: &Path) -> Option<Lang> {
+        let has = |f: &str| root.join(f).exists();
+        let any_ext = |exts: &[&str]| {
+            std::fs::read_dir(root).is_ok_and(|rd| {
+                rd.flatten().any(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    exts.iter().any(|x| n.ends_with(x))
+                })
+            })
+        };
+        let tree_has = |dir: &str| root.join(dir).is_dir();
+        if has("go.mod") {
+            return Some(Lang::Go);
+        }
+        if has("Cargo.toml") {
+            return Some(Lang::Rust);
+        }
+        if has("build.sbt") {
+            return Some(Lang::Scala);
+        }
+        if has("pom.xml")
+            || has("build.gradle")
+            || has("build.gradle.kts")
+            || has("settings.gradle")
+            || has("settings.gradle.kts")
+        {
+            let kotlin = tree_has("src/main/kotlin")
+                || std::fs::read_to_string(root.join("build.gradle.kts"))
+                    .is_ok_and(|t| t.contains("kotlin("))
+                || std::fs::read_to_string(root.join("pom.xml"))
+                    .is_ok_and(|t| t.contains("kotlin-maven-plugin"));
+            return Some(if kotlin && !tree_has("src/main/java") {
+                Lang::Kotlin
+            } else {
+                Lang::Java
+            });
+        }
+        if any_ext(&[".csproj", ".sln", ".slnx"]) || has("Directory.Build.props") {
+            return Some(Lang::CSharp);
+        }
+        if has("Package.swift") {
+            return Some(Lang::Swift);
+        }
+        if has("pubspec.yaml") {
+            return Some(Lang::Dart);
+        }
+        if has("mix.exs") {
+            return Some(Lang::Elixir);
+        }
+        if has("composer.json") {
+            return Some(Lang::Php);
+        }
+        if has("Gemfile") || any_ext(&[".gemspec"]) {
+            return Some(Lang::Ruby);
+        }
+        if has("CMakeLists.txt") || has("Makefile") || has("meson.build") {
+            let cpp = ["src", "."].iter().any(|d| {
+                std::fs::read_dir(root.join(d)).is_ok_and(|rd| {
+                    rd.flatten().any(|e| {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        [".cpp", ".cc", ".cxx", ".hpp"]
+                            .iter()
+                            .any(|x| n.ends_with(x))
+                    })
+                })
+            });
+            return Some(if cpp { Lang::Cpp } else { Lang::C });
+        }
+        None
+    }
+
+    /// The default config for a project, by its files: a built-in adapter's
+    /// language when its build file is there (go.mod, Cargo.toml, pom.xml,
+    /// build.gradle, *.csproj, composer.json, Gemfile, CMakeLists.txt,
+    /// build.sbt, Package.swift, pubspec.yaml, mix.exs), else Python when it has
     /// Python project files and no `tsconfig.json`/`package.json`, TypeScript
     /// otherwise. `qedseal init --adapter` overrides the choice.
     pub fn default_for(root: &Path) -> Self {
+        if let Some(lang) = Self::native_language(root) {
+            return Self::native_default(lang, root);
+        }
         let has = |f: &str| root.join(f).exists();
         let python = [
             "pyproject.toml",

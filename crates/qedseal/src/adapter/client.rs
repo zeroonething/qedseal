@@ -61,7 +61,16 @@ impl AdapterClient {
             )
             .at("qedseal.config.json", None));
         };
-        let mut cmd = Command::new(program);
+        // A built-in adapter runs from this very binary, whatever is on PATH.
+        let program: std::ffi::OsString =
+            if program == "qedseal" && args.first().is_some_and(|a| a == "adapter") {
+                std::env::current_exe()
+                    .map(|p| p.into_os_string())
+                    .unwrap_or_else(|_| program.into())
+            } else {
+                program.into()
+            };
+        let mut cmd = Command::new(&program);
         cmd.args(args)
             .current_dir(root)
             .env_clear()
@@ -78,7 +87,10 @@ impl AdapterClient {
             "python" => {
                 "pip install 'qedseal-python[all]' into the project's environment (uv add --dev 'qedseal-python[all]' with uv)"
             }
-            _ => "npm install --save-dev @qedseal/typescript",
+            "typescript" => "npm install --save-dev @qedseal/typescript",
+            _ => {
+                "the adapter is built into qedseal; install the language's toolchain (qedseal doctor says what is missing)"
+            }
         };
         let mut child = cmd.spawn().map_err(|e| {
             failed(format!("could not start adapter `{}`: {e}", argv.join(" "))).next(format!(

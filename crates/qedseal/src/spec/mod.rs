@@ -4,6 +4,8 @@ pub mod approve;
 pub mod discover;
 pub mod draft;
 pub mod label;
+pub mod native;
+pub mod native_draft;
 pub mod pydiscover;
 
 pub use discover::{

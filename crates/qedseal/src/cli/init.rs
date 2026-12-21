@@ -21,8 +21,8 @@ pub struct Args {
     /// Base ref for change scoping (default: the repository's main branch).
     #[arg(long)]
     pub base: Option<String>,
-    /// The adapter to set up: typescript or python (default: chosen from the project's files).
-    #[arg(long, value_parser = ["typescript", "python"])]
+    /// The adapter to set up (default: chosen from the project's files).
+    #[arg(long, value_parser = ["typescript", "python", "go", "rust", "java", "kotlin", "csharp", "php", "ruby", "c", "cpp", "scala", "swift", "dart", "elixir"])]
     pub adapter: Option<String>,
     /// Adapter command to use instead of a shipped adapter, e.g. --adapter-command node --adapter-command my-adapter.js
     #[arg(long = "adapter-command", num_args = 1)]
@@ -193,7 +193,7 @@ pub fn init_repo(cwd: &Path, opts: &InitOptions) -> QedResult<InitReport> {
     if let Some(id) = &opts.adapter {
         let chosen = QedConfig::for_adapter(id, &root).ok_or_else(|| {
             QedError::new(ErrorKind::Usage, format!("unknown adapter `{id}`"))
-                .next("qedseal init --adapter typescript|python")
+                .next("qedseal init --adapter typescript|python|go|rust|java|kotlin|csharp|php|ruby|c|cpp|scala|swift|dart|elixir")
         })?;
         if config.adapter.id != chosen.adapter.id {
             config.adapter = chosen.adapter;
@@ -289,6 +289,11 @@ pub fn init_repo(cwd: &Path, opts: &InitOptions) -> QedResult<InitReport> {
     };
 
     save_config(&root, &config)?;
+    if config.adapter.id == "csharp" && crate::native::ensure_spec_exclusion(&root)? {
+        next.push(
+            "commit Directory.Build.props: it now keeps *.qed.cs specs out of the shipped assemblies".to_string(),
+        );
+    }
     std::fs::create_dir_all(root.join(STATE_DIR))?;
     // Approvals and receipts are committed; the last-run cache is not.
     let state_ignore = root.join(STATE_DIR).join(".gitignore");

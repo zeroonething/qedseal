@@ -4,8 +4,12 @@ The QEDseal core (the `qedseal` binary) knows nothing about any one language. It
 reaches a language through an **adapter**: a separate process that runs that
 language's tools and reports results in a fixed shape. The TypeScript adapter
 (`@qedseal/typescript`) was the first one and the Python adapter
-(`qedseal-python`, [python-adapter.md](python-adapter.md)) the second. A C#,
-Go or Rust adapter implements the same protocol in its own language.
+(`qedseal-python`, [python-adapter.md](python-adapter.md)) the second. Since
+0.6.0 the `qedseal` binary also carries adapters for Go, Rust, Java, Kotlin,
+C#, PHP, Ruby, C, C++, Scala, Swift, Dart and Elixir
+([languages](languages/README.md)). They run as `qedseal adapter <language>`
+and speak this same protocol over stdin and stdout, so the core treats them
+like any other adapter process.
 
 The adapter is configured in `qedseal.config.json`:
 
@@ -20,7 +24,9 @@ The adapter is configured in `qedseal.config.json`:
 ```
 
 `command` is run with the repository root as its working directory. Any program
-that speaks this protocol can be put there; the core does not change.
+that speaks this protocol can be put there; the core does not change. A built-in
+adapter's command is `["qedseal", "adapter", "<language>"]`, and the core starts
+it from its own executable, whatever `qedseal` is on PATH.
 
 ## Transport
 
@@ -88,7 +94,8 @@ Can this adapter handle the repository?
 
 `suggested` is merged into `adapterConfig` by `qedseal init`. For TypeScript it
 may hold `tsconfig`, `testCommand` and `lintCommand`. For Python it may hold
-`pythonPath`, `typeCommand`, `lintCommand` and `testCommand`.
+`pythonPath`, `typeCommand`, `lintCommand` and `testCommand`. The built-in
+adapters read `testCommand`, `lintCommand` and `mutationMaxMutants`.
 
 ### `toolVersions`
 
@@ -120,7 +127,8 @@ approved spec, the core records a `skipped` T2 step itself.
 
 - params: the same as `t2`. `spec.t4` is `true`.
 - result: `StepResult[]` with `tier` `"T4"`. The Python adapter returns one
-  `crosshair` step.
+  `crosshair` step, the built-in Rust adapter a `kani` step and the built-in C
+  adapter a `cbmc` step.
 
 The core calls `t4` only for a function whose approved spec opts in, and only
 after the function reached T2. The step is accepted only when the check covered
@@ -140,17 +148,22 @@ records a skipped T4 step.
   the absolute path of its translation: a `.js` file from
   `dafny translate js --include-runtime` for TypeScript, or the directory
   `dafny translate py --include-runtime` wrote (holding `module_.py`) for
-  Python. `spec.t5` is `true`.
+  Python. For the built-in adapters it is the directory or file
+  `dafny translate go|java|cs|rs` wrote (Go, Java for Java, Kotlin and Scala, C#,
+  and Rust with `--enforce-determinism`). `spec.t5` is `true`.
 - result: `StepResult[]` with one `differential` step of `tier` `"T3"`.
 
 The core calls it for a function whose approved spec opts in to T5, after
 `dafny verify` proved the approved model (see [dafny.md](dafny.md)). The adapter
 generates argument tuples with the spec's T5 generator, the run's seed and run
-count, and calls the shipped function and the model's `name` on each. It is
+count (the built-in adapters generate the argument types the spec's
+`qedseal: t5` marker declares), and calls the shipped function and the model's
+`name` on each. It is
 accepted when every result matched, refused on the first mismatch or an
 exception from the shipped function (put the arguments in
 `details.counterexample`), and could-not-tell when it cannot run or compare the
-values. Both adapters in this repository implement it.
+values. The TypeScript and Python adapters and the built-in Go, Rust, Java,
+Kotlin, Scala and C# adapters implement it.
 
 An adapter without it answers `unknown method`, and the core records a skipped
 T3 step, which keeps the claim below T5.
