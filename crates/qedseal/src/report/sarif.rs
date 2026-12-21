@@ -26,6 +26,9 @@ fn weakening_rule(kind: WeakeningKind) -> (String, &'static str) {
         WeakeningKind::LintDisableAdded => "A lint rule was disabled.",
         WeakeningKind::MutationScoreLowered => "The mutation score went down.",
         WeakeningKind::ConfigWeakened => "QEDseal's configuration was weakened.",
+        WeakeningKind::ProofEscapeAdded => {
+            "An assume, axiom, {:verify false} or extern was added to a Dafny model."
+        }
     };
     (format!("weakening/{id}"), text)
 }

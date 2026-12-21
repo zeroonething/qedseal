@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Assurance tiers. T0-T2 run for every adapter; T4 runs where an adapter
-/// offers it (the Python adapter, through CrossHair); T3, T5 and T6 are
-/// reserved names.
+/// offers it (the Python adapter, through CrossHair); T5 is a Dafny proof of a
+/// model with T3 the differential test that ties it to the shipped function;
+/// T6 is a reserved name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Tier {
     T0,
@@ -38,9 +39,9 @@ impl Tier {
             Tier::T2 => {
                 "approved properties hold on generated inputs and kill mutants above the threshold"
             }
-            Tier::T3 => "fuzzing and differential testing",
+            Tier::T3 => "differential or fuzz testing against a reference",
             Tier::T4 => "bounded model checking or SMT checks",
-            Tier::T5 => "deductive proof",
+            Tier::T5 => "a Dafny model is proven against the contract",
             Tier::T6 => "kernel-checked proof",
         }
     }
@@ -157,6 +158,9 @@ pub struct SpecRef {
     /// The spec opts this function in to the T4 check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub t4: bool,
+    /// The spec opts this function in to T5 (a Dafny model, proven and differential-tested).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub t5: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,6 +190,8 @@ pub enum WeakeningKind {
     TypeEscapeAdded,
     LintDisableAdded,
     MutationScoreLowered,
+    /// An `assume`, axiom, `{:verify false}` or extern was added to a Dafny model.
+    ProofEscapeAdded,
     /// qedseal.config.json changed in a way that weakens checks (new trusted
     /// approval key, lower threshold or run count, adapter swapped).
     ConfigWeakened,

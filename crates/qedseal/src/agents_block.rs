@@ -18,10 +18,12 @@ This repository uses QEDseal. Before you say a change is done:
    and fill in properties that pin down what the function must do.
 3. Never weaken evidence to make checks pass: do not delete or skip tests, remove or
    loosen assertions, edit approved spec properties, lower `numRuns` or thresholds,
-   or add `as any`, `@ts-ignore` or `eslint-disable`. QEDseal reports every one of these
-   and refuses the run.
+   add `as any`, `@ts-ignore` or `eslint-disable`, or add `assume`, `{:axiom}`,
+   `{:verify false}` or `{:extern}` to a Dafny model (`*.qed.dfy`). QEDseal reports every
+   one of these and refuses the run.
 4. Only a human approves specs. When a spec is ready, ask the human to run
-   `qedseal spec approve <spec-file>` in a terminal. You cannot approve it.
+   `qedseal spec approve <spec-file>` in a terminal. You cannot approve it. The same goes
+   for a Dafny model (`*.qed.dfy`) that opts a function in to T5.
 5. When the run is accepted, write the receipt with `qedseal receipt --json` and report
    the receipt path, the verdict, and each claim's tier and spec label. Never call a
    change "verified" without them.

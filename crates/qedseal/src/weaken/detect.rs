@@ -30,6 +30,8 @@ mod python;
 ///   `self.assert*` and `pytest.raises`), `*.qed.py` properties and T4 opt-ins
 ///   removed or changed, `num_runs`/`max_examples` lowered, more `Any`,
 ///   `# type: ignore` and `# noqa`/`# pylint: disable`.
+/// * Dafny models (`*.qed.dfy`): file deleted, a new `assume`, `{:axiom}`,
+///   `{:verify false}` or `{:extern}`.
 ///
 /// Findings are sorted by (file, line, kind) and deduplicated.
 pub fn compare_file(
@@ -38,6 +40,9 @@ pub fn compare_file(
     head: Option<&str>,
 ) -> QedResult<Vec<WeakeningFinding>> {
     let mut out = Vec::new();
+    if is_model(path) {
+        return Ok(finalize(compare_model(path, base, head)));
+    }
     if syntax::Lang::of(path).is_none() {
         return Ok(out);
     }
@@ -111,7 +116,7 @@ pub fn detect(
     verify_ref(root, head)?;
     let mut out = Vec::new();
     for file in changed_files {
-        if syntax::Lang::of(file).is_none() {
+        if syntax::Lang::of(file).is_none() && !is_model(file) {
             continue;
         }
         let b = git_show(root, base, file)?;
@@ -119,6 +124,49 @@ pub fn detect(
         out.extend(compare_file(file, b.as_deref(), h.as_deref())?);
     }
     Ok(finalize(out))
+}
+
+fn is_model(path: &str) -> bool {
+    path.ends_with(".qed.dfy")
+}
+
+/// A deleted Dafny model, or proof escapes it gained.
+fn compare_model(path: &str, base: Option<&str>, head: Option<&str>) -> Vec<WeakeningFinding> {
+    match (base, head) {
+        (Some(_), None) => vec![finding(
+            WeakeningKind::SpecDeleted,
+            path,
+            1,
+            "Dafny model was deleted".to_string(),
+        )],
+        (base, Some(head)) => {
+            let count = |src: &str| {
+                let mut m: HashMap<&'static str, usize> = HashMap::new();
+                for (_, name) in crate::ladder::dafny::proof_escapes(src) {
+                    *m.entry(name).or_default() += 1;
+                }
+                m
+            };
+            let before = base.map(count).unwrap_or_default();
+            let mut seen: HashMap<&'static str, usize> = HashMap::new();
+            crate::ladder::dafny::proof_escapes(head)
+                .into_iter()
+                .filter_map(|(line, name)| {
+                    let n = seen.entry(name).or_default();
+                    *n += 1;
+                    (*n > before.get(name).copied().unwrap_or(0)).then(|| {
+                        finding(
+                            WeakeningKind::ProofEscapeAdded,
+                            path,
+                            line,
+                            format!("proof escape added to the model: `{name}`"),
+                        )
+                    })
+                })
+                .collect()
+        }
+        (None, None) => Vec::new(),
+    }
 }
 
 /// A mutation score for the same function that dropped versus a base receipt.
@@ -765,6 +813,35 @@ fn extract_properties(root: Node<'_>, src: &str) -> Vec<Property> {
             });
         }
     }
+    // `t5: { name: <arguments> }` in the options: one `t5:<name>` entry each,
+    // so dropping an opt-in or changing its generator is reported.
+    if let Some(opts) = arguments(call)
+        .into_iter()
+        .nth(1)
+        .filter(|o| o.kind() == "object")
+    {
+        for o in named(opts).into_iter().filter(|n| n.kind() == "pair") {
+            let (Some(k), Some(v)) = (o.child_by_field_name("key"), o.child_by_field_name("value"))
+            else {
+                continue;
+            };
+            if key_text(k, src) != "t5" || v.kind() != "object" {
+                continue;
+            }
+            for p in named(v).into_iter().filter(|n| n.kind() == "pair") {
+                let (Some(pk), Some(pv)) =
+                    (p.child_by_field_name("key"), p.child_by_field_name("value"))
+                else {
+                    continue;
+                };
+                props.push(Property {
+                    key: format!("t5:{}", key_text(pk, src)),
+                    value: normalize(text(pv, src)),
+                    line: start_line(p),
+                });
+            }
+        }
+    }
     props
 }
 
@@ -842,10 +919,14 @@ impl Cx<'_> {
             h.properties.iter().map(|p| (p.key.as_str(), p)).collect();
         for bp in &b.properties {
             match head.get(bp.key.as_str()) {
-                None if bp.key.starts_with("t4:") => self.push(
+                None if bp.key.starts_with("t4:") || bp.key.starts_with("t5:") => self.push(
                     WeakeningKind::PropertyRemoved,
                     bp.line,
-                    format!("T4 opt-in for '{}' was removed", &bp.key[3..]),
+                    format!(
+                        "{} opt-in for '{}' was removed",
+                        bp.key[..2].to_uppercase(),
+                        &bp.key[3..]
+                    ),
                 ),
                 None => self.push(
                     WeakeningKind::PropertyRemoved,

@@ -2,6 +2,7 @@
 //! T0 and T1 once, run T2 per function with an approved spec, and combine
 //! everything into per-function claims and one verdict.
 
+use super::dafny;
 use crate::adapter::AdapterClient;
 use crate::core::config::{KeyRole, QedConfig, STATE_DIR, load_config};
 use crate::core::errors::{ErrorKind, QedError, QedResult};
@@ -95,6 +96,115 @@ fn t4_steps(
     }
 }
 
+/// T5 for a function whose approved spec opts in: prove its Dafny model, then
+/// differential-test the shipped function against the translated model (T3).
+/// It runs only once every lower check passed, and only when a human approved
+/// the model too.
+#[allow(clippy::too_many_arguments)]
+fn t5_steps(
+    a: &mut AdapterClient,
+    root: &Path,
+    config: &QedConfig,
+    approvals: &crate::spec::approve::Approvals,
+    settings: &RunSettings,
+    f: &FunctionRef,
+    s: &SpecRef,
+    steps: &mut Vec<StepResult>,
+) {
+    let t5 = |verdict: Verdict, summary: String| StepResult {
+        tier: Tier::T5,
+        step: dafny::STEP.into(),
+        verdict,
+        summary,
+        details: Default::default(),
+        command: None,
+        duration_ms: None,
+    };
+    let reached = highest_tier(steps);
+    let below_passed = reached.is_some_and(|t| t >= Tier::T2)
+        && steps
+            .iter()
+            .all(|st| matches!(st.verdict, Verdict::Accepted | Verdict::Skipped));
+    if !below_passed {
+        steps.push(t5(
+            Verdict::Skipped,
+            "T5 did not run: a lower tier did not pass".to_string(),
+        ));
+        return;
+    }
+    let model = dafny::model_path_for(&f.file);
+    let Ok(text) = std::fs::read(root.join(&model)) else {
+        steps.push(t5(
+            Verdict::Refused,
+            format!(
+                "the spec in {} opts {} in to T5, but there is no model {model}: write it, or `qedseal spec draft --function {} --t5`",
+                s.file,
+                f.name,
+                f.name
+            ),
+        ));
+        return;
+    };
+    let hash = crate::core::syntax::sha256_hex(text);
+    let model_label = label(config, approvals, &model, Some(&hash));
+    if model_label < SpecLabel::S2 {
+        steps.push(t5(
+            Verdict::Skipped,
+            format!(
+                "the model {model} is not approved ({model_label}): ask a human to run `qedseal spec approve {model}`"
+            ),
+        ));
+        return;
+    }
+    let cfg = config.dafny();
+    let version = dafny::version(root, &cfg);
+    let proof = dafny::prove(
+        root,
+        &cfg,
+        &model,
+        settings.step_timeout_ms,
+        version.as_deref(),
+    );
+    if proof.verdict != Verdict::Accepted {
+        steps.push(proof);
+        return;
+    }
+    // The differential step (T3) is listed before the proof (T5) it relies on.
+    let differential = |verdict: Verdict, summary: String| StepResult {
+        tier: Tier::T3,
+        step: "differential".into(),
+        verdict,
+        summary,
+        details: Default::default(),
+        command: None,
+        duration_ms: None,
+    };
+    let translated = match dafny::translate(
+        root,
+        &cfg,
+        &config.adapter.id,
+        &model,
+        spec_key(&f.name),
+        settings.step_timeout_ms,
+    ) {
+        Ok(t) => t,
+        Err(why) => {
+            steps.push(differential(Verdict::CouldNotTell, why));
+            steps.push(proof);
+            return;
+        }
+    };
+    match a.differential(settings, f, s, &translated) {
+        Ok(Some(mut d)) => steps.append(&mut d),
+        Ok(None) => steps.push(differential(
+            Verdict::Skipped,
+            "this adapter has no differential check, so nothing ties the proven model to the shipped function".to_string(),
+        )),
+        Err(e) => steps.push(adapter_failure_step(Tier::T3, &e)),
+    }
+    steps.push(proof);
+}
+
 /// Spec entry key for a function: the method name for `Class.method`.
 fn spec_key(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
@@ -133,6 +243,20 @@ pub fn config_weakenings(base: Option<&QedConfig>, head: &QedConfig) -> Vec<Weak
         add(format!(
             "property run count lowered from {} to {}",
             base.settings.num_runs, head.settings.num_runs
+        ));
+    }
+    let (bd, hd) = (base.dafny(), head.dafny());
+    if hd.command != bd.command {
+        add(format!(
+            "Dafny command changed from `{}` to `{}`",
+            bd.command.join(" "),
+            hd.command.join(" ")
+        ));
+    }
+    if hd.time_limit_s < bd.time_limit_s {
+        add(format!(
+            "Dafny time limit lowered from {}s to {}s",
+            bd.time_limit_s, hd.time_limit_s
         ));
     }
     if head.adapter.command != base.adapter.command {
@@ -199,6 +323,7 @@ fn claim_for(
             label: label(config, &approvals, &s.file, Some(&s.hash)),
             properties: props.iter().map(|p| p.name.clone()).collect(),
             t4: s.t4.iter().any(|n| n == spec_key(&f.name)),
+            t5: s.t5.iter().any(|n| n == spec_key(&f.name)),
         }),
         Ok(None) => None,
         Err(e) => {
@@ -236,6 +361,9 @@ fn claim_for(
                 }
                 if s.t4 {
                     t4_steps(a, settings, f, s, &mut steps);
+                }
+                if s.t5 {
+                    t5_steps(a, root, config, &approvals, settings, f, s, &mut steps);
                 }
             }
         }
@@ -319,6 +447,17 @@ pub fn run_ladder(cwd: &Path, opts: &RunOptions) -> QedResult<RunResult> {
         }
     }
 
+    if let Some(v) = claims
+        .iter()
+        .flat_map(|c| &c.steps)
+        .filter(|s| s.step == dafny::STEP)
+        .find_map(|s| s.details.get("dafnyVersion").and_then(|v| v.as_str()))
+    {
+        tools.push(ToolVersion {
+            name: "dafny".into(),
+            version: v.to_string(),
+        });
+    }
     let base_scores = base_mutation_scores(&root, &scope.base);
     for c in &claims {
         let head_score = c
