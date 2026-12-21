@@ -14,7 +14,18 @@ from typing import Any
 
 from qedseal_python import __version__
 from qedseal_python.detect import ConfigError, detect, resolve_config
-from qedseal_python.models import ErrorKind, FunctionRef, RunSettings, SpecRef, StepParams, T2Params, ToolVersion
+from qedseal_python.differential import run_differential
+from qedseal_python.models import (
+    DifferentialParams,
+    ErrorKind,
+    FunctionRef,
+    ModelRef,
+    RunSettings,
+    SpecRef,
+    StepParams,
+    T2Params,
+    ToolVersion,
+)
 from qedseal_python.t0 import run_t0, tool_name
 from qedseal_python.t1 import run_t1
 from qedseal_python.t2 import run_t2
@@ -148,6 +159,25 @@ def t2_params(params: Obj) -> T2Params:
     )
 
 
+def model_of(value: Any) -> ModelRef:
+    model = as_object(value, "params.model")
+    file, name, path = model.get("file"), model.get("name"), model.get("path")
+    if not all(isinstance(v, str) and v for v in (file, name, path)):
+        raise ProtocolError("usage", "params.model needs non-empty string file, name and path")
+    return ModelRef(file=str(file), name=str(name), path=str(path))
+
+
+def differential_params(params: Obj) -> DifferentialParams:
+    return DifferentialParams(
+        root=root_of(params),
+        adapterConfig=adapter_config_of(params),
+        settings=settings_of(params),
+        function=function_of(params.get("function")),
+        spec=spec_of(params.get("spec")),
+        model=model_of(params.get("model")),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Methods
 # ---------------------------------------------------------------------------
@@ -191,6 +221,7 @@ METHODS: dict[str, Callable[[Obj], Any]] = {
     "t1": lambda p: run_t1(step_params(p)),
     "t2": lambda p: run_t2(t2_params(p)),
     "t4": lambda p: run_t4(t2_params(p)),
+    "differential": lambda p: run_differential(differential_params(p)),
     "shutdown": _shutdown,
 }
 

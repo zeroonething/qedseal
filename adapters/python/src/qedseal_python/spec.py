@@ -7,7 +7,7 @@ A spec file sits beside the module it covers::
     from qedseal_python import define_spec
     from shop.pricing import clamp
 
-    spec = define_spec(num_runs=200, t4=["clamp"])   # both kwargs optional
+    spec = define_spec(num_runs=200, t4=["clamp"])   # every kwarg is optional
 
     @spec.property("clamp", lo=st.integers(), x=st.integers(), hi=st.integers())
     def values_inside_are_unchanged(lo: int, x: int, hi: int) -> None:
@@ -21,6 +21,16 @@ a method is keyed by its bare name (``"total"`` covers ``Cart.total``), as in th
 TypeScript adapter. The property's name is the ``def``'s name; the
 keyword arguments are Hypothesis strategies, one per parameter. A parameter
 without a strategy is drawn with ``st.from_type`` of its annotation.
+
+``t5`` opts functions in to T5: their Dafny model (``pricing.qed.dfy`` beside
+``pricing.py``) is proven, then compared with the shipped function on argument
+tuples drawn from the strategy given here, keyed like properties::
+
+    spec = define_spec(t5={"clamp": st.tuples(st.integers(), st.integers(), st.integers())})
+
+Each drawn value is one call's arguments: a tuple is spread, anything else is a
+single argument. Keep the ``t5`` keys string literals: the core reads them
+statically.
 """
 
 from __future__ import annotations
@@ -54,13 +64,27 @@ class Spec:
 
     __qedseal__ = SPEC_VERSION
 
-    def __init__(self, num_runs: int | None = None, t4: Sequence[str] | None = None) -> None:
+    def __init__(
+        self,
+        num_runs: int | None = None,
+        t4: Sequence[str] | None = None,
+        t5: Mapping[str, SearchStrategy[Any]] | None = None,
+    ) -> None:
         if num_runs is not None and (isinstance(num_runs, bool) or not isinstance(num_runs, int) or num_runs < 1):
             raise SpecError(f"num_runs must be a positive integer, got {num_runs!r}")
         if t4 is not None and (isinstance(t4, str) or not all(isinstance(name, str) for name in t4)):
             raise SpecError("t4 must be a list of function names")
+        if t5 is not None:
+            if not isinstance(t5, Mapping):
+                raise SpecError("t5 must be a dict of function name -> Hypothesis strategy")
+            for name, strategy in t5.items():
+                if not isinstance(name, str) or name == "":
+                    raise SpecError(f"t5 keys must be function names, got {name!r}")
+                if not _is_strategy(strategy):
+                    raise SpecError(f"t5[{name!r}] must be a Hypothesis strategy, got {type(strategy).__name__}")
         self._num_runs = num_runs
         self._t4: list[str] = list(t4) if t4 is not None else []
+        self._t5: dict[str, SearchStrategy[Any]] = dict(t5) if t5 is not None else {}
         self._registry: dict[str, list[Property]] = {}
 
     @property
@@ -72,6 +96,18 @@ class Spec:
     def t4(self) -> list[str]:
         """Names of the functions this spec asks to be checked at T4."""
         return list(self._t4)
+
+    @property
+    def t5(self) -> dict[str, SearchStrategy[Any]]:
+        """Function name -> the strategy of argument tuples its T5 differential test draws."""
+        return dict(self._t5)
+
+    def t5_for(self, function_name: str) -> SearchStrategy[Any] | None:
+        """The T5 strategy of one function, keyed like :meth:`properties_for`."""
+        key = function_name.rsplit(".", 1)[-1]
+        if key in self._t5:
+            return self._t5[key]
+        return self._t5.get(function_name)
 
     def registry(self) -> dict[str, list[Property]]:
         """Target function name -> its properties, in definition order."""
@@ -111,9 +147,26 @@ class Spec:
         return register
 
 
-def define_spec(*, num_runs: int | None = None, t4: Sequence[str] | None = None) -> Spec:
-    """Create the spec object of a ``*.qed.py`` file. Assign it to a module-level ``spec``."""
-    return Spec(num_runs=num_runs, t4=t4)
+def define_spec(
+    *,
+    num_runs: int | None = None,
+    t4: Sequence[str] | None = None,
+    t5: Mapping[str, SearchStrategy[Any]] | None = None,
+) -> Spec:
+    """Create the spec object of a ``*.qed.py`` file. Assign it to a module-level ``spec``.
+
+    ``num_runs``: examples per property (and per T5 differential test), in place
+    of the run's ``settings.numRuns``. ``t4``: names of the functions CrossHair
+    checks at T4. ``t5``: function name -> a Hypothesis strategy of argument
+    tuples; each listed function is compared with its proven Dafny model at T5.
+    """
+    return Spec(num_runs=num_runs, t4=t4, t5=t5)
+
+
+def _is_strategy(value: object) -> bool:
+    from hypothesis import strategies as st
+
+    return isinstance(value, st.SearchStrategy)
 
 
 def is_spec(value: object) -> bool:

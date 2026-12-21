@@ -1,7 +1,9 @@
 """QEDseal spec for src/shop/pricing.py: Hypothesis properties per function.
 
 `clamp` opts in to T4: CrossHair checks its properties over every path, using
-the type annotations (unbounded ints), not the strategies below.
+the type annotations (unbounded ints), not the strategies below. It also opts
+in to T5: its Dafny model (src/shop/pricing.qed.dfy) is compared with clamp on
+the argument tuples `t5` generates.
 """
 
 from hypothesis import assume
@@ -10,9 +12,13 @@ from qedseal_python import define_spec
 
 from shop.pricing import apply_discount, clamp
 
-spec = define_spec(num_runs=200, t4=["clamp"])
-
 ints = st.integers(min_value=-10_000, max_value=10_000)
+small = st.integers(min_value=-20, max_value=20)
+# T5 draws (x, lo, hi) with a non-empty range, the model's precondition.
+clamp_args = st.tuples(small, small, small).filter(lambda a: a[1] <= a[2])
+
+spec = define_spec(num_runs=200, t4=["clamp"], t5={"clamp": clamp_args})
+
 cents = st.integers(min_value=0, max_value=10_000_000)
 percents = st.integers(min_value=-50, max_value=150)
 
