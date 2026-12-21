@@ -105,6 +105,14 @@ A property whose `assume()` rejects every input passes vacuously under
 CrossHair. T2 catches that first, since Hypothesis reports it as unsatisfiable
 and refuses it, and T4 only runs after T2 passed.
 
+## T5 with Dafny
+
+A function can also opt in to T5 with `define_spec(t5={"clamp": <strategy of
+argument tuples>})` and a Dafny model beside the source
+(`src/shop/pricing.qed.dfy`). Dafny proves the model, and the adapter's
+`differential` step checks that the shipped function returns the same results
+as the model translated to Python. [dafny.md](dafny.md) has the details.
+
 ## Weakening detection
 
 On top of the TypeScript rules, a Python change is refused when it deletes or
@@ -112,7 +120,7 @@ loosens an `assert`, a `self.assert*` call or a `pytest.raises`, removes a test,
 skips one (`@pytest.mark.skip`, `skipif`, `xfail`, `unittest.skip`,
 `pytestmark`, `pytest.skip()`, `self.skipTest()`), adds `Any`,
 `# type: ignore`, `# noqa` or `# pylint: disable`, removes or changes an
-approved property, lowers `num_runs` or `max_examples`, or drops a T4 opt-in.
+approved property, lowers `num_runs` or `max_examples`, or drops a T4 or T5 opt-in.
 
 ## Frameworks
 

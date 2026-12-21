@@ -83,6 +83,20 @@ export interface T2Params {
   spec: SpecRef;
 }
 
+/** The Dafny model the core proved and translated to JavaScript. */
+export interface ModelRef {
+  /** Repo-relative path of the `.qed.dfy` model. */
+  file: string;
+  /** The function or method in the model. */
+  name: string;
+  /** Absolute path of the translated `.js` file. */
+  path: string;
+}
+
+export interface DifferentialParams extends T2Params {
+  model: ModelRef;
+}
+
 /** Error kinds: the closed set from crates/qedseal/src/core/errors.rs. */
 export type ErrorKind =
   | "usage"

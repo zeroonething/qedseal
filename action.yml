@@ -30,6 +30,9 @@ inputs:
   version:
     description: qedseal version to install (and qedseal-python, for Python projects). Default - the version of this action; built or installed from the action's source when that version is not published.
     default: ""
+  dafny-version:
+    description: Dafny version to install when the repository has a T5 model (*.qed.dfy). Installed from the official release and cached; skipped when there is no model or that version is already on PATH.
+    default: 4.11.0
   github-token:
     description: Token used to post the pull request comment.
     default: ${{ github.token }}
@@ -63,6 +66,29 @@ runs:
       env:
         INPUT_VERSION: ${{ inputs.version }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action/install-adapter.sh"
+
+    - name: Check for T5 models
+      id: dafny
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_DAFNY_VERSION: ${{ inputs.dafny-version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install-dafny.sh" --check
+
+    - name: Restore Dafny
+      if: steps.dafny.outputs.needed == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.dafny.outputs.dir }}
+        key: qedseal-dafny-${{ inputs.dafny-version }}-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Install Dafny
+      if: steps.dafny.outputs.needed == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_DAFNY_VERSION: ${{ inputs.dafny-version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install-dafny.sh"
 
     - name: Run QEDseal
       id: run

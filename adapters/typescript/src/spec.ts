@@ -14,13 +14,23 @@
 // The Rust core finds specs statically, so keep this object-literal shape:
 // outer keys are function names in the sibling source file, inner keys are
 // property names, values are fast-check properties built with the project's
-// own fast-check.
+// own fast-check. Options may opt functions in to T5:
+//
+//   defineSpec({ ... }, { t5: { clamp: fc.tuple(fc.integer(), fc.integer(), fc.integer()) } })
 
 export const SPEC_VERSION = "spec/v0" as const;
 
 export interface SpecOptions {
   /** Runs per property; the run's settings.numRuns applies when absent. */
   numRuns?: number;
+  /**
+   * Functions opted in to T5, each with a fast-check arbitrary of argument
+   * tuples. The function's Dafny model lives beside the source as
+   * `<source>.qed.dfy`; the shipped function is compared with the proven
+   * model on these arguments. Generate only arguments the model's `requires`
+   * accepts.
+   */
+  t5?: Record<string, unknown>;
 }
 
 export interface Spec<F extends Record<string, Record<string, unknown>> = Record<string, Record<string, unknown>>> {

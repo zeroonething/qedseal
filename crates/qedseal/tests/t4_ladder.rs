@@ -111,6 +111,7 @@ fn args() -> (RunSettings, FunctionRef, SpecRef) {
             label: SpecLabel::S3,
             properties: vec!["p".into()],
             t4: true,
+            t5: false,
         },
     )
 }

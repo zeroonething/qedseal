@@ -37,6 +37,9 @@ pub enum SpecCommand {
         file: Option<String>,
         #[arg(long)]
         base: Option<String>,
+        /// Also write a Dafny model placeholder (`<source>.qed.dfy`) for T5.
+        #[arg(long)]
+        t5: bool,
     },
     /// Approve a spec file (human only: needs a terminal and the approval key passphrase).
     Approve {
@@ -93,6 +96,7 @@ pub fn draft_spec(
     function: &str,
     file: Option<&str>,
     base: Option<&str>,
+    t5: bool,
 ) -> QedResult<Draft> {
     let root = git::toplevel(cwd)?;
     let source = match file {
@@ -123,7 +127,11 @@ pub fn draft_spec(
             }
         }
     };
-    draft(&root, &source, function)
+    if t5 {
+        crate::spec::draft::draft_with_model(&root, &source, function)
+    } else {
+        draft(&root, &source, function)
+    }
 }
 
 pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
@@ -154,8 +162,9 @@ pub fn run(args: Args, g: &Globals) -> QedResult<i32> {
             function,
             file,
             base,
+            t5,
         } => {
-            let d = draft_spec(&g.cwd, &function, file.as_deref(), base.as_deref())?;
+            let d = draft_spec(&g.cwd, &function, file.as_deref(), base.as_deref(), t5)?;
             emit(g, &d, || {
                 format!(
                     "{} spec entry for {} in {}\nnext: {}",

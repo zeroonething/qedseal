@@ -27,6 +27,10 @@ The Rust end-to-end tests drive the real TypeScript adapter against the example
 fixture in `fixtures/example-repo`, so build the adapter first. Nothing in the
 test suite needs the network or any credential.
 
+The T5 tests need Dafny 4.11.0 on your `PATH` (see [docs/dafny.md](docs/dafny.md)).
+Without it they print a note and pass. CI sets `QEDSEAL_REQUIRE_DAFNY=1`, which
+makes a missing Dafny fail them.
+
 Keep changes small and focused and add a test for any behaviour you change. Two
 rules matter more than the rest. A claim must never be stronger than what its
 tier proves, and nothing an agent can reach (MCP, the CLI without a terminal,

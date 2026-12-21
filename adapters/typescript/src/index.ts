@@ -19,6 +19,8 @@ export type {
   StepParams,
   StepResult,
   T2Params,
+  DifferentialParams,
+  ModelRef,
   Tier,
   ToolVersion,
   Verdict,

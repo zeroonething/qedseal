@@ -50,7 +50,7 @@ def test_unknown_method_and_bad_requests():
         "error": {
             "kind": "usage",
             "message": "unknown method: frobnicate",
-            "next": "methods are detect, toolVersions, t0, t1, t2, t4, shutdown",
+            "next": "methods are detect, toolVersions, t0, t1, t2, t4, differential, shutdown",
         },
     }
     bad_json, _ = handle_line("{not json")
@@ -71,7 +71,7 @@ def test_unknown_method_and_bad_requests():
 
 
 def test_dispatch_table_is_extensible():
-    assert set(METHODS) == {"detect", "toolVersions", "t0", "t1", "t2", "t4", "shutdown"}
+    assert set(METHODS) == {"detect", "toolVersions", "t0", "t1", "t2", "t4", "differential", "shutdown"}
     METHODS["t9"] = lambda params: {"ok": True}
     try:
         response, _ = handle_line('{"id": 1, "method": "t9", "params": {}}')

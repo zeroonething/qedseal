@@ -99,3 +99,25 @@ class T2Params:
     settings: RunSettings
     function: FunctionRef
     spec: SpecRef
+
+
+@dataclass(frozen=True)
+class ModelRef:
+    """A T5 Dafny model and the core's Python translation of it."""
+
+    # The repo-relative model, e.g. ``src/shop/pricing.qed.dfy``.
+    file: str
+    # The function's name in the model (the bare name for a method).
+    name: str
+    # The absolute path of the translated directory (``module_.py``, ``_dafny/``, ``System_/``).
+    path: str
+
+
+@dataclass(frozen=True)
+class DifferentialParams:
+    root: str
+    adapterConfig: dict[str, Any]
+    settings: RunSettings
+    function: FunctionRef
+    spec: SpecRef
+    model: ModelRef

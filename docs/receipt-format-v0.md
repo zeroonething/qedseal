@@ -68,7 +68,9 @@ Subjects are the head commit, then every file changed between base and head
 that exists at head, with the SHA-256 of its content at that commit. Since
 0.4.1, `qedseal.config.json` at head is always a subject too (it is the file that
 says which signers to trust), so every receipt has a sha256 subject for a
-Sigstore signature to bind to, even when nothing else changed.
+Sigstore signature to bind to, even when nothing else changed. Since 0.5.0,
+every Dafny model a T5 step used (the `model` in the `dafny` step's details)
+is a subject too.
 
 ## The run result
 

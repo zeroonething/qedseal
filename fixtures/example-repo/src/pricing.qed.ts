@@ -13,6 +13,8 @@ const items = fc.array(
   { maxLength: 8 },
 );
 const exactRate = fc.constantFrom(0, 0.125, 0.25, 0.5, 1, 2);
+// Small integers so boundaries (x next to lo or hi) come up often.
+const small = fc.integer({ min: -20, max: 20 });
 
 const toItems = (xs: readonly { priceCents: number; qty: number }[]): LineItem[] =>
   xs.map((x) => ({ price: x.priceCents / 100, qty: x.qty }));
@@ -127,5 +129,9 @@ export default defineSpec(
       ),
     },
   },
-  { numRuns: 200 },
+  {
+    numRuns: 200,
+    // T5: clamp's Dafny model (src/pricing.qed.dfy) is compared with clamp on these arguments.
+    t5: { clamp: fc.tuple(small, small, small).filter(([, lo, hi]) => lo <= hi) },
+  },
 );
