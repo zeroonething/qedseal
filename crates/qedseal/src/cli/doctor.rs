@@ -130,6 +130,19 @@ pub fn doctor(cwd: &std::path::Path) -> DoctorReport {
                             ),
                         }
                     }
+                    if let Some(lang) = crate::core::syntax::Lang::from_id(&config.adapter.id)
+                        .filter(|l| l.is_native())
+                    {
+                        match crate::native::missing_toolchain(lang, root, &config.adapter_config) {
+                            None => check(
+                                &mut checks,
+                                "toolchain",
+                                true,
+                                format!("{} tools found", lang.name()),
+                            ),
+                            Some(why) => check(&mut checks, "toolchain", false, why),
+                        }
+                    }
                     match AdapterClient::spawn(root, &config) {
                         Ok(mut a) => {
                             match a.detect() {

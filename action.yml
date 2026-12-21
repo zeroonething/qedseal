@@ -67,6 +67,70 @@ runs:
         INPUT_VERSION: ${{ inputs.version }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action/install-adapter.sh"
 
+    - name: Check the language toolchain
+      id: toolchain
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/detect-toolchain.sh"
+
+    - name: Set up Go
+      if: steps.toolchain.outputs.need-go == 'true'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ inputs.working-directory }}/go.mod
+
+    - name: Set up Java
+      if: steps.toolchain.outputs.need-java == 'true'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: "21"
+
+    - name: Set up sbt
+      if: steps.toolchain.outputs.need-sbt == 'true'
+      uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+
+    - name: Set up .NET
+      if: steps.toolchain.outputs.need-dotnet == 'true'
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: "8.0.x"
+
+    - name: Set up PHP
+      if: steps.toolchain.outputs.need-php == 'true'
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+      with:
+        php-version: "8.3"
+        tools: composer
+
+    - name: Set up Ruby
+      if: steps.toolchain.outputs.need-ruby == 'true'
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: "3.4"
+        working-directory: ${{ inputs.working-directory }}
+
+    - name: Set up Elixir
+      if: steps.toolchain.outputs.need-beam == 'true'
+      uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+      with:
+        otp-version: "28"
+        elixir-version: "1.19"
+
+    - name: Set up Dart
+      if: steps.toolchain.outputs.need-dart == 'true'
+      uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+
+    - name: Set up Swift
+      if: steps.toolchain.outputs.need-swift == 'true'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install-swift.sh"
+
+    - name: Install what the adapter needs beyond the language
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install-extras.sh"
+
     - name: Check for T5 models
       id: dafny
       shell: bash

@@ -28,7 +28,7 @@ pub struct SpecFile {
     /// Function name -> properties, in source order.
     pub functions: BTreeMap<String, Vec<SpecProperty>>,
     pub num_runs: Option<u32>,
-    /// Functions whose spec opts in to the T4 check (Python specs only).
+    /// Functions whose spec opts in to the T4 check (Python, Rust and C/C++ specs).
     pub t4: Vec<String>,
     /// Functions whose spec opts in to T5 (`t5: { name: <arguments generator> }`).
     pub t5: Vec<String>,
@@ -36,6 +36,9 @@ pub struct SpecFile {
 
 /// `src/pricing.ts` -> `src/pricing.qed.ts`.
 pub fn spec_path_for(source_file: &str) -> String {
+    if let Some(lang) = syntax::Lang::of(source_file).filter(|l| l.is_native()) {
+        return super::native::spec_path(lang, source_file);
+    }
     match source_file.rfind('.') {
         Some(dot) if !source_file[dot..].contains('/') => {
             format!("{}.qed{}", &source_file[..dot], &source_file[dot..])
@@ -46,6 +49,11 @@ pub fn spec_path_for(source_file: &str) -> String {
 
 /// `src/pricing.qed.ts` -> `src/pricing.ts`.
 pub fn source_path_for(spec_file: &str) -> String {
+    if let Some(lang) = syntax::Lang::of(spec_file).filter(|l| l.is_native())
+        && let Some(source) = super::native::source_path(lang, spec_file)
+    {
+        return source;
+    }
     spec_file.replacen(".qed.", ".", 1)
 }
 
@@ -81,8 +89,12 @@ fn object_pairs<'t>(obj: Node<'t>) -> Vec<Node<'t>> {
 
 /// Parse spec source text, in the language its file name says.
 pub fn parse_spec(file: &str, source: &str) -> QedResult<SpecFile> {
-    if syntax::Lang::of(file) == Some(syntax::Lang::Python) {
-        return super::pydiscover::parse_python_spec(file, source);
+    match syntax::Lang::of(file) {
+        Some(syntax::Lang::Python) => return super::pydiscover::parse_python_spec(file, source),
+        Some(lang) if lang.is_native() => {
+            return super::native::parse_native_spec(lang, file, source);
+        }
+        _ => {}
     }
     let tree = syntax::parse(source, file)?;
     let call = find_define_spec(tree.root_node(), source).ok_or_else(|| {

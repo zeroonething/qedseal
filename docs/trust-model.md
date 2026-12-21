@@ -19,9 +19,9 @@ you wanted.
 | --- | --- | --- |
 | T0 | The project type-checks (`tsc --noEmit`, or mypy for Python) and the changed files pass the project's lint rules. | Anything about behaviour. |
 | T1 | The project's existing tests pass. | That the tests cover the change, or that they were any good. |
-| T2 | Every approved property held on generated inputs (fast-check or Hypothesis, fixed seed), and mutation testing of the function's own lines (Stryker or mutmut) killed at least the threshold of mutants (80% by default). | That the code is correct for inputs the properties do not describe, or for a different seed. Properties are tests over many inputs, not a proof. |
+| T2 | Every approved property held on generated inputs (fast-check, Hypothesis, rapid, proptest, jqwik, FsCheck, ScalaCheck, StreamData or QEDseal's own runner, fixed seed), and mutation testing of the function's own lines (Stryker, mutmut, or QEDseal's engine for the built-in languages) killed at least the threshold of mutants (80% by default). | That the code is correct for inputs the properties do not describe, or for a different seed. Properties are tests over many inputs, not a proof. |
 | T3 | For a function opted in to T5, the shipped function returned the same results as its proven Dafny model on every generated argument tuple the spec describes (fixed seed). | That they agree on other inputs. It is a test over many inputs, not all of them. |
-| T4 | CrossHair explored every path of every approved property of a Python function whose spec opts in, and found no input that breaks one. | Anything the properties do not say, behaviour CrossHair cannot model (it reports those as could-not-tell, not as a pass), or the code outside the function. |
+| T4 | A checker covered every input for a function whose spec opts in: CrossHair explored every path of every approved Python property, Kani proved a Rust proof harness, or CBMC proved a C harness, with no failing input. | Anything the properties or harnesses do not say, behaviour the checker cannot model or bound (reported as could-not-tell, not as a pass, including unwinding bounds), or the code outside the function. |
 | T5 | Dafny proved the function's model (`*.qed.dfy`, approved by a human) meets its contract, with no `assume`, axiom, `{:verify false}`, extern or bodyless lemma. See [dafny.md](dafny.md). | That the shipped function is correct. The proof covers the model, and T3 is what ties the model to the shipped code. It also does not prove the contract is what you meant. |
 | T6 | Reserved for kernel-checked proof. | |
 
@@ -82,7 +82,13 @@ Between base and head QEDseal looks for tests that were deleted, removed or
 skipped (including a new `.only`), assertions that were removed or loosened,
 spec properties that were removed or changed, lower run counts, new `as any`,
 `as unknown as`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
-`eslint-disable`, a lower mutation score than the base commit's receipt, a T5
+`eslint-disable`, each built-in language's skips, looser assertions, lint
+suppressions and type escapes (`t.Skip`, `#[ignore]`, `@Disabled`, `Skip =`,
+`markTestSkipped`, `xit`, `GTEST_SKIP`, `@tag :skip`, `//nolint`, `#[allow]`,
+`@SuppressWarnings`, `#pragma warning disable`, `@phpstan-ignore`,
+`rubocop:disable`, `NOLINT`, `swiftlint:disable`, `unsafe`, `interface{}`,
+`dynamic`, `T.untyped` and more, see docs/languages), a lower `runs=` in a
+spec, a lower mutation score than the base commit's receipt, a T5
 opt-in dropped, a Dafny model deleted or given an `assume`, `{:axiom}`,
 `{:verify false}` or `{:extern}`, and weakened config (including a changed
 Dafny command or a lower Dafny time limit). Any finding refuses the run. These are syntactic checks.
@@ -139,9 +145,12 @@ check the Sigstore signed certificate timestamp; the CLI does.
 
 ## What you still trust
 
-- The tools themselves: TypeScript, ESLint, your test runner, fast-check and
-  Stryker (or mypy, pytest, Hypothesis, mutmut and CrossHair), and Dafny with
-  its compiler for T5, at the versions the receipt records.
+- The tools themselves: your compiler, linters, test runner and property
+  library (TypeScript, ESLint, fast-check and Stryker, mypy, pytest,
+  Hypothesis, mutmut and CrossHair, or the toolchain of a built-in language,
+  with Kani or CBMC for T4), and Dafny with its compiler for T5, at the
+  versions the receipt records. For the built-in languages the mutation
+  engine and the property runner are part of the `qedseal` binary itself.
 - That the spec says what you meant. QEDseal can show a human approved it. It
   cannot show the human was right. Read the properties before approving them.
 - The repository's own `qedseal.config.json` at the receipt's commit, for which

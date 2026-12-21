@@ -8,6 +8,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tree_sitter::Node;
 
+#[path = "native.rs"]
+mod native;
 #[path = "python.rs"]
 mod python;
 
@@ -48,6 +50,8 @@ pub fn compare_file(
     }
     let spec = syntax::is_spec_file(path);
     let test = !spec && syntax::is_test_file(path);
+    // Rust keeps unit tests inside source files.
+    let test_rules = test || (!spec && syntax::Lang::of(path) == Some(syntax::Lang::Rust));
     match (base, head) {
         (None, None) => {}
         (Some(_), None) => {
@@ -68,6 +72,7 @@ pub fn compare_file(
             }
         }
         (base, Some(head)) => {
+            let existed = base.is_some();
             let b = match base {
                 Some(src) => Facts::extract(src, path)?,
                 None => Facts::default(),
@@ -77,8 +82,21 @@ pub fn compare_file(
                 path,
                 out: &mut out,
             };
-            if test {
+            if test_rules {
                 cx.tests(&b, &h);
+            }
+            if existed
+                && let Some((line, head)) = &h.gate
+                && !b
+                    .gate
+                    .as_ref()
+                    .is_some_and(|(_, base)| native::constraint_widened(base, head))
+            {
+                cx.push(
+                    WeakeningKind::TestSkipped,
+                    *line,
+                    format!("build constraint added to a test file or narrowed: `{head}`"),
+                );
             }
             if spec {
                 cx.properties(&b, &h);
@@ -213,6 +231,15 @@ enum Strength {
 /// | `assert.rejects(p, err)`                                                | `assert.isDefined`, `assert.throws(fn)`                 |
 fn strength(a: &Assertion) -> Strength {
     use Strength::*;
+    if a.matcher.starts_with("native-strong:") {
+        return Strong;
+    }
+    if a.matcher.starts_with("native-weak:") {
+        return Weak;
+    }
+    if a.matcher.starts_with("native-other:") {
+        return Other;
+    }
     if a.args.iter().any(|t| t.contains("expect.anything()")) {
         return Weak;
     }
@@ -353,6 +380,9 @@ struct Facts {
     casts: Vec<Occurrence>,
     ts_directives: Vec<Occurrence>,
     lint_disables: Vec<Occurrence>,
+    /// The build constraint that decides whether a test file compiles at all,
+    /// with its line.
+    gate: Option<(u32, String)>,
 }
 
 #[derive(Debug)]
@@ -377,7 +407,13 @@ impl Assertion {
     fn display(&self) -> String {
         let not = if self.negated { "not." } else { "" };
         let args = if self.args.is_empty() { "()" } else { "(...)" };
-        if self.matcher.is_empty() {
+        if let Some((_, m)) = self
+            .matcher
+            .split_once(':')
+            .filter(|_| self.matcher.starts_with("native-"))
+        {
+            m.to_string()
+        } else if self.matcher.is_empty() {
             "expect(...)".to_string()
         } else if self.matcher.starts_with("assert ") {
             // Python `assert` statements: `assert ==`, `assert (truthy)`.
@@ -426,8 +462,10 @@ impl Facts {
                 snippet,
             }
         };
-        if syntax::Lang::of(path) == Some(syntax::Lang::Python) {
-            return python::extract(source, path, &occ);
+        match syntax::Lang::of(path) {
+            Some(syntax::Lang::Python) => return python::extract(source, path, &occ),
+            Some(lang) if lang.is_native() => return native::extract(lang, source, path),
+            _ => {}
         }
         let tree = syntax::parse(source, path)?;
         let root = tree.root_node();
@@ -870,10 +908,12 @@ impl Cx<'_> {
                 );
                 continue;
             };
-            if bt.skip.is_some() {
+            // A test skipped on both sides (often conditionally, inside its body)
+            // still has assertions to lose.
+            if bt.skip.is_some() && ht.skip.is_none() {
                 continue;
             }
-            if let Some(how) = &ht.skip {
+            if let Some(how) = ht.skip.as_ref().filter(|_| bt.skip.is_none()) {
                 self.push(
                     WeakeningKind::TestSkipped,
                     ht.line,

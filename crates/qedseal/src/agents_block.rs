@@ -15,10 +15,15 @@ This repository uses QEDseal. Before you say a change is done:
 1. Run `qedseal run --json` (or the `qedseal_run` MCP tool). Read each claim's tier
    and spec label. A claim is only as strong as both, for example `T2/S3`.
 2. If a changed function has no spec, draft one with `qedseal spec draft --function <name>`
-   and fill in properties that pin down what the function must do.
+   and fill in properties that pin down what the function must do. In Go, Rust, Java,
+   Kotlin, C#, PHP, Ruby, C, C++, Scala, Swift, Dart and Elixir the spec is an ordinary
+   test file; keep its `qedseal:` marker comments, which say which function each
+   property covers.
 3. Never weaken evidence to make checks pass: do not delete or skip tests, remove or
-   loosen assertions, edit approved spec properties, lower `numRuns` or thresholds,
-   add `as any`, `@ts-ignore` or `eslint-disable`, or add `assume`, `{:axiom}`,
+   loosen assertions, edit approved spec properties, lower `numRuns`, `runs=` or
+   thresholds, add type escapes or lint suppressions (`as any`, `@ts-ignore`,
+   `eslint-disable`, `//nolint`, `#[allow]`, `@SuppressWarnings`, `rubocop:disable` and
+   the like), or add `assume`, `{:axiom}`,
    `{:verify false}` or `{:extern}` to a Dafny model (`*.qed.dfy`). QEDseal reports every
    one of these and refuses the run.
 4. Only a human approves specs. When a spec is ready, ask the human to run

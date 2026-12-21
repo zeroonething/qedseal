@@ -203,6 +203,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+        env:
+          # The language fixtures ran in CI's languages job before this merge.
+          QEDSEAL_SKIP_NATIVE: "1"
       - run: cargo publish --dry-run --locked -p qedseal
 
   # One binary per platform, each on a runner that can build it. maturin
