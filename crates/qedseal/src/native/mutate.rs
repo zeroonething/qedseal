@@ -248,9 +248,15 @@ enum Outcome {
 
 /// The mutation step for `function`: mutants of its lines, checked by the
 /// approved properties (`properties`) and the project's tests, in `ws`.
-pub fn run(cx: &Cx, tc: &dyn Toolchain, ws: &Path, function: &FunctionRef, properties: &Run) -> StepResult {
+pub fn run(
+    cx: &Cx,
+    tc: &dyn Toolchain,
+    ws: &Path,
+    function: &FunctionRef,
+    properties: &Run,
+    budget: Duration,
+) -> StepResult {
     let started = Instant::now();
-    let budget = cx.timeout();
     let threshold = cx.settings.mutation_threshold as f64;
     let cap = cx
         .cfg_u64("mutationMaxMutants")
@@ -297,7 +303,8 @@ pub fn run(cx: &Cx, tc: &dyn Toolchain, ws: &Path, function: &FunctionRef, prope
     // Baseline: the checks must pass on the unmutated code, and their time
     // sets each mutant's time limit.
     let base_started = Instant::now();
-    for run in [properties, &tests] {
+    let checks: Vec<&Run> = if tc.tests_cover_spec() { vec![&tests] } else { vec![properties, &tests] };
+    for run in checks.iter().copied() {
         let r = run.exec(ws, budget);
         if r.exit_code != Some(0) {
             return result(
@@ -336,7 +343,7 @@ pub fn run(cx: &Cx, tc: &dyn Toolchain, ws: &Path, function: &FunctionRef, prope
                     return Outcome::Unviable;
                 }
             }
-            for run in [properties, &tests] {
+            for run in checks.iter().copied() {
                 let r = run.exec(ws, limit);
                 if r.timed_out {
                     return Outcome::TimedOut;

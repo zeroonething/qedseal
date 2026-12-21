@@ -14,6 +14,7 @@ pub mod server;
 pub mod workspace;
 
 mod go;
+mod jvm;
 mod rust_lang;
 
 use crate::core::exec::{ExecResult, run_process, tail, tool_verdict};
@@ -121,6 +122,13 @@ pub trait Toolchain: Sync {
         Vec::new()
     }
 
+    /// Whether the project's test command also runs the spec's properties
+    /// (the spec is a test class the runner finds), so mutation testing runs
+    /// it alone instead of both.
+    fn tests_cover_spec(&self) -> bool {
+        false
+    }
+
     /// A quick build that tells a mutant that does not compile (unviable)
     /// from one the tests kill. `None` when the test command already says so.
     fn build_command(&self, _cx: &Cx) -> Option<Run> {
@@ -177,6 +185,8 @@ pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
     Some(match lang {
         Lang::Go => &go::Go,
         Lang::Rust => &rust_lang::Rust,
+        Lang::Java => &jvm::JAVA,
+        Lang::Kotlin => &jvm::KOTLIN,
         _ => return None,
     })
 }
@@ -290,5 +300,77 @@ pub fn short_text(t: &str) -> String {
         format!("{}...", one.chars().take(37).collect::<String>())
     } else {
         one
+    }
+}
+
+/// Parameter types of a function, by its scoping name (`Pricing.clamp`), read
+/// from its parameter list: `x: Int` (Kotlin, Scala, Swift) or `int x` (Java,
+/// C#, C). Annotations and modifiers are dropped.
+pub fn param_types(lang: Lang, source: &str, path: &str, name: &str) -> Option<Vec<String>> {
+    use crate::core::syntax;
+    let f = crate::scope::functions_in(source, path)
+        .ok()?
+        .into_iter()
+        .find(|f| f.name == name)?;
+    let tree = syntax::parse(source, path).ok()?;
+    let mut list = None;
+    syntax::walk(tree.root_node(), |n| {
+        if list.is_some() {
+            return;
+        }
+        let line = n.start_position().row as u32 + 1;
+        if line < f.start_line || line > f.end_line {
+            return;
+        }
+        if matches!(
+            n.kind(),
+            "formal_parameters" | "function_value_parameters" | "parameter_list" | "parameters"
+        ) {
+            list = Some(n);
+        }
+    });
+    let list = list?;
+    let annotation = regex::Regex::new(r"@[\w.]+(\([^)]*\))?\s*").ok()?;
+    let mut out = Vec::new();
+    let mut cursor = list.walk();
+    for p in list.named_children(&mut cursor) {
+        let k = p.kind();
+        if !k.contains("parameter") || k.contains("type_parameter") {
+            continue;
+        }
+        let t = annotation.replace_all(syntax::text(p, source), "").to_string();
+        let t = t.split('=').next().unwrap_or("").trim().to_string();
+        let ty = match t.split_once(':') {
+            Some((_, ty)) if lang != Lang::Cpp => ty.trim().to_string(),
+            _ => {
+                let words: Vec<&str> = t.split_whitespace().collect();
+                let mods = ["final", "ref", "in", "out", "params", "this", "readonly", "scoped", "const"];
+                let kept: Vec<&str> = words[..words.len().saturating_sub(1)]
+                    .iter()
+                    .filter(|w| !mods.contains(w))
+                    .copied()
+                    .collect();
+                kept.join(" ")
+            }
+        };
+        out.push(ty);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod param_tests {
+    use super::*;
+
+    #[test]
+    fn parameter_types() {
+        let java = "package shop;\npublic class Pricing {\n    public static int clamp(final int x, @Nonnull int lo, int hi) {\n        return x;\n    }\n}\n";
+        assert_eq!(param_types(Lang::Java, java, "Pricing.java", "Pricing.clamp").unwrap(), vec!["int", "int", "int"]);
+        let kt = "package shop\n\nfun clamp(x: Int, lo: Int, hi: Long = 3): Int {\n    return x\n}\n";
+        assert_eq!(param_types(Lang::Kotlin, kt, "Pricing.kt", "clamp").unwrap(), vec!["Int", "Int", "Long"]);
+        let cs = "namespace Shop {\n  public static class Pricing {\n    public static long Clamp(long x, long lo, int[] hi) { return x; }\n  }\n}\n";
+        assert_eq!(param_types(Lang::CSharp, cs, "Pricing.cs", "Pricing.Clamp").unwrap(), vec!["long", "long", "int[]"]);
+        let sc = "object Pricing {\n  def clamp(x: Int, lo: Int, hi: Int): Int = x\n}\n";
+        assert_eq!(param_types(Lang::Scala, sc, "Pricing.scala", "Pricing.clamp").unwrap(), vec!["Int", "Int", "Int"]);
     }
 }

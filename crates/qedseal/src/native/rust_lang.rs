@@ -370,7 +370,7 @@ fn differential(tc: &Rust, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: 
     let path = join_path(&[&module_path(&f.file), "__qedseal_differential", "qedseal_differential"]);
     let mut run = Run::argv(sv(&["cargo", "test", "--quiet", target, "--", "--exact", &path, "--nocapture", "--test-threads=1"]));
     run.env = tc.ws_env(cx);
-    Ok(HarnessRun { run, cases: all, note: None })
+    Ok(HarnessRun { run, cases: all, output: None })
 }
 
 #[cfg(test)]

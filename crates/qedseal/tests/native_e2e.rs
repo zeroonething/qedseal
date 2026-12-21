@@ -282,3 +282,42 @@ fn a_missing_toolchain_is_could_not_tell() {
     assert_eq!(build["verdict"], "could-not-tell", "{build:#}");
     assert!(build["summary"].as_str().unwrap().contains("go.dev"), "{build:#}");
 }
+
+const JAVA: Case = Case {
+    id: "java",
+    tool: "mvn",
+    source: "src/main/java/shop/Pricing.java",
+    spec: "src/test/java/shop/PricingQedTest.java",
+    model: Some("src/main/java/shop/Pricing.qed.dfy"),
+    function: "Pricing.clamp",
+    refactor: (
+        "        if (x > hi) {\n            return hi;\n        }\n        return x;",
+        "        return Math.min(x, hi);",
+    ),
+    bug: ("            return hi;", "            return hi - 1;"),
+    t4: false,
+    ignore: "target/",
+};
+
+#[test]
+fn java_fixture() {
+    e2e(&JAVA);
+}
+
+const KOTLIN: Case = Case {
+    id: "kotlin",
+    tool: "gradle",
+    source: "src/main/kotlin/shop/Pricing.kt",
+    spec: "src/test/kotlin/shop/PricingQedTest.kt",
+    model: Some("src/main/kotlin/shop/Pricing.qed.dfy"),
+    function: "clamp",
+    refactor: ("    if (x > hi) {\n        return hi\n    }\n    return x", "    return minOf(x, hi)"),
+    bug: ("        return hi\n", "        return hi - 1\n"),
+    t4: false,
+    ignore: "build/\n.gradle/\n.kotlin/",
+};
+
+#[test]
+fn kotlin_fixture() {
+    e2e(&KOTLIN);
+}

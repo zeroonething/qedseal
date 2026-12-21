@@ -275,6 +275,6 @@ fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> 
     Ok(HarnessRun {
         run: Run::argv(sv(&["go", "test", "-count=1", "-run", "^TestQedsealDifferential$", "-v", &dir])),
         cases: all,
-        note: None,
+        output: None,
     })
 }

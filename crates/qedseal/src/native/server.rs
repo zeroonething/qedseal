@@ -205,7 +205,12 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
     });
     props.duration_ms = Some(r.duration_ms);
     let mutation = if verdict == Verdict::Accepted {
-        mutate::run(cx, tc, ws.path(), function, &run)
+        // T2's request allows two step timeouts; mutation gets what the
+        // properties left of them.
+        let budget = (cx.timeout() * 2)
+            .saturating_sub(std::time::Duration::from_millis(r.duration_ms))
+            .saturating_sub(std::time::Duration::from_secs(15));
+        mutate::run(cx, tc, ws.path(), function, &run, budget)
     } else {
         step(Tier::T2, "mutation", Verdict::Skipped, "mutation testing did not run: the properties did not pass")
     };
@@ -231,7 +236,10 @@ fn differential(tc: &dyn Toolchain, cx: &Cx, f: &FunctionRef, s: &SpecRef, model
         None => Err(usage(format!("unknown method differential for the {} adapter", tc.lang().id()))),
         Some(Err(why)) => Ok(step(Tier::T3, "differential", Verdict::CouldNotTell, why)),
         Some(Ok(h)) => {
-            let r = h.run.exec(ws.path(), cx.timeout());
+            let mut r = h.run.exec(ws.path(), cx.timeout());
+            if let Some(out) = &h.output {
+                r.stdout = std::fs::read_to_string(out).unwrap_or_default();
+            }
             Ok(inputs::judge(&f.name, &model.file, &h, &r, cx.settings.seed, cx.settings.step_timeout_ms))
         }
     }

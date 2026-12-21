@@ -98,9 +98,9 @@ pub fn cases(types: &[ArgType], seed: u64, runs: u32) -> Vec<Vec<Arg>> {
 pub struct HarnessRun {
     pub run: Run,
     pub cases: Vec<Vec<Arg>>,
-    /// Extra precondition: cases the shipped function is not called on
-    /// (none for now; Dafny `requires` are checked by the harness).
-    pub note: Option<String>,
+    /// Where the harness writes its result lines, when not to stdout (test
+    /// runners that capture output).
+    pub output: Option<std::path::PathBuf>,
 }
 
 /// Canonical form of a printed value, so `[1 2 3]` and `[1, 2, 3]` compare equal.
