@@ -20,7 +20,18 @@ impl Toolchain for Swift {
 
     fn detect(&self, root: &Path) -> (bool, Vec<String>, Value) {
         let ok = root.join("Package.swift").exists();
-        (ok, vec![if ok { "Package.swift found" } else { "no Package.swift" }.into()], json!({}))
+        (
+            ok,
+            vec![
+                if ok {
+                    "Package.swift found"
+                } else {
+                    "no Package.swift"
+                }
+                .into(),
+            ],
+            json!({}),
+        )
     }
 
     fn version_commands(&self, cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
@@ -32,19 +43,38 @@ impl Toolchain for Swift {
     }
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
-        let mut out = vec![tool_step(cx, self, Tier::T0, "build", &Run::new(&["swift", "build", "--build-tests"]))];
+        let mut out = vec![tool_step(
+            cx,
+            self,
+            Tier::T0,
+            "build",
+            &Run::new(&["swift", "build", "--build-tests"]),
+        )];
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if cx.has(".swiftlint.yml") {
-            out.push(tool_step(cx, self, Tier::T0, "swiftlint", &Run::new(&["swiftlint", "lint", "--quiet"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "swiftlint",
+                &Run::new(&["swiftlint", "lint", "--quiet"]),
+            ));
         } else {
-            out.push(step(Tier::T0, "lint", Verdict::Skipped, "no .swiftlint.yml"));
+            out.push(step(
+                Tier::T0,
+                "lint",
+                Verdict::Skipped,
+                "no .swiftlint.yml",
+            ));
         }
         out
     }
 
     fn test_command(&self, cx: &Cx) -> Run {
-        cx.cfg_argv("testCommand").map(Run::argv).unwrap_or_else(|| Run::new(&["swift", "test"]))
+        cx.cfg_argv("testCommand")
+            .map(Run::argv)
+            .unwrap_or_else(|| Run::new(&["swift", "test"]))
     }
 
     fn tests_cover_spec(&self) -> bool {
@@ -55,9 +85,23 @@ impl Toolchain for Swift {
         Regex::new(r"\.swift:\d+:\d+: error:").is_ok_and(|r| r.is_match(output))
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
         let src = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
-        let props = runner::props(&src, spec_file, spec, &function.name, cx.settings.seed, super::runs_for(cx, spec))?;
+        let props = runner::props(
+            &src,
+            spec_file,
+            spec,
+            &function.name,
+            cx.settings.seed,
+            super::runs_for(cx, spec),
+        )?;
         let int = |n: i64| n.to_string();
         let seq = |v: &[String]| format!("[{}]", v.join(", "));
         let mut body = String::new();
@@ -77,8 +121,14 @@ impl Toolchain for Swift {
             n = props.len()
         );
         let dir = spec_file.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        std::fs::write(ws.join(dir).join("QedsealProperties.swift"), harness).map_err(|e| e.to_string())?;
-        Ok(Run::new(&["swift", "test", "--filter", "QedsealProperties"]))
+        std::fs::write(ws.join(dir).join("QedsealProperties.swift"), harness)
+            .map_err(|e| e.to_string())?;
+        Ok(Run::new(&[
+            "swift",
+            "test",
+            "--filter",
+            "QedsealProperties",
+        ]))
     }
 
     fn install_hint(&self) -> &'static str {

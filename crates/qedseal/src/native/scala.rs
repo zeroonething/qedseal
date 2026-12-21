@@ -37,34 +37,75 @@ impl Toolchain for Scala {
 
     fn detect(&self, root: &Path) -> (bool, Vec<String>, Value) {
         let ok = root.join("build.sbt").exists();
-        (ok, vec![if ok { "build.sbt found" } else { "no build.sbt" }.into()], json!({}))
+        (
+            ok,
+            vec![
+                if ok {
+                    "build.sbt found"
+                } else {
+                    "no build.sbt"
+                }
+                .into(),
+            ],
+            json!({}),
+        )
     }
 
     fn version_commands(&self, _cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
-        vec![("java", sv(&["java", "-version"])), ("sbt", sv(&["sbt", "--script-version"]))]
+        vec![
+            ("java", sv(&["java", "-version"])),
+            ("sbt", sv(&["sbt", "--script-version"])),
+        ]
     }
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
-        let mut out = vec![tool_step(cx, self, Tier::T0, "compile", &sbt(&["Test/compile"]))];
+        let mut out = vec![tool_step(
+            cx,
+            self,
+            Tier::T0,
+            "compile",
+            &sbt(&["Test/compile"]),
+        )];
         let p = plugins(&cx.root);
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if p.contains("sbt-scalafmt") && cx.has(".scalafmt.conf") {
-            out.push(tool_step(cx, self, Tier::T0, "scalafmt", &sbt(&["scalafmtCheckAll"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "scalafmt",
+                &sbt(&["scalafmtCheckAll"]),
+            ));
         } else if p.contains("sbt-scalafix") {
-            out.push(tool_step(cx, self, Tier::T0, "scalafix", &sbt(&["scalafixAll --check"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "scalafix",
+                &sbt(&["scalafixAll --check"]),
+            ));
         } else {
-            out.push(step(Tier::T0, "lint", Verdict::Skipped, "no scalafmt or scalafix in project/plugins.sbt"));
+            out.push(step(
+                Tier::T0,
+                "lint",
+                Verdict::Skipped,
+                "no scalafmt or scalafix in project/plugins.sbt",
+            ));
         }
         out
     }
 
     fn test_command(&self, cx: &Cx) -> Run {
-        cx.cfg_argv("testCommand").map(Run::argv).unwrap_or_else(|| sbt(&["test"]))
+        cx.cfg_argv("testCommand")
+            .map(Run::argv)
+            .unwrap_or_else(|| sbt(&["test"]))
     }
 
     fn test_command_ws(&self, cx: &Cx) -> Run {
-        cx.cfg_argv("testCommand").map(Run::argv).unwrap_or_else(|| client("test"))
+        cx.cfg_argv("testCommand")
+            .map(Run::argv)
+            .unwrap_or_else(|| client("test"))
     }
 
     fn ws_finish(&self, ws: &Path) {
@@ -79,7 +120,14 @@ impl Toolchain for Scala {
         output.contains("Compilation failed") || output.contains("compileIncremental")
     }
 
-    fn properties(&self, _cx: &Cx, ws: &Path, spec_file: &str, _spec: &NativeSpec, _function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        _cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        _spec: &NativeSpec,
+        _function: &FunctionRef,
+    ) -> Result<Run, String> {
         let text = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
         let name = spec_file.rsplit('/').next().unwrap_or(spec_file);
         let object = name.strip_suffix(".scala").unwrap_or(name);
@@ -90,7 +138,14 @@ impl Toolchain for Scala {
         Ok(client(&format!("testOnly {fqn}")))
     }
 
-    fn differential(&self, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Option<Result<HarnessRun, String>> {
+    fn differential(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        f: &FunctionRef,
+        t5: &T5,
+        model: &Model,
+    ) -> Option<Result<HarnessRun, String>> {
         Some(differential(cx, ws, f, t5, model))
     }
 
@@ -101,13 +156,21 @@ impl Toolchain for Scala {
 
 fn scala_literal(a: &Arg, ty: &str) -> Result<String, String> {
     let t = ty.trim();
-    let list = |v: &[i64], suffix: &str| v.iter().map(|n| format!("{n}{suffix}")).collect::<Vec<_>>().join(", ");
+    let list = |v: &[i64], suffix: &str| {
+        v.iter()
+            .map(|n| format!("{n}{suffix}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     Ok(match (a, t) {
         (Arg::Int(n), "Int") => n.to_string(),
         (Arg::Int(n), "Long") => format!("{n}L"),
         (Arg::Int(n), "BigInt") => format!("BigInt({n}L)"),
         (Arg::Bool(b), "Boolean") => b.to_string(),
-        (Arg::Seq(v), "List[Int]" | "Seq[Int]" | "Vector[Int]" | "Array[Int]" | "IndexedSeq[Int]") => {
+        (
+            Arg::Seq(v),
+            "List[Int]" | "Seq[Int]" | "Vector[Int]" | "Array[Int]" | "IndexedSeq[Int]",
+        ) => {
             let c = t.split('[').next().unwrap_or("List");
             format!("{c}({})", list(v, ""))
         }
@@ -119,15 +182,30 @@ fn scala_literal(a: &Arg, ty: &str) -> Result<String, String> {
     })
 }
 
-fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Result<HarnessRun, String> {
+fn differential(
+    cx: &Cx,
+    ws: &Path,
+    f: &FunctionRef,
+    t5: &T5,
+    model: &Model,
+) -> Result<HarnessRun, String> {
     let source = std::fs::read_to_string(ws.join(&f.file)).map_err(|e| e.to_string())?;
-    let pkg = package_of(&source).map(|p| format!("{p}.")).unwrap_or_default();
-    let types = super::param_types(Lang::Scala, &source, &f.file, &f.name).ok_or_else(|| format!("could not find {} in {}", f.name, f.file))?;
+    let pkg = package_of(&source)
+        .map(|p| format!("{p}."))
+        .unwrap_or_default();
+    let types = super::param_types(Lang::Scala, &source, &f.file, &f.name)
+        .ok_or_else(|| format!("could not find {} in {}", f.name, f.file))?;
     if types.len() != t5.args.len() {
-        return Err(format!("{} takes {} parameters but the t5 marker gives {} argument types", f.name, types.len(), t5.args.len()));
+        return Err(format!(
+            "{} takes {} parameters but the t5 marker gives {} argument types",
+            f.name,
+            types.len(),
+            t5.args.len()
+        ));
     }
     for dir in ["_System", "dafny"] {
-        copy_java(&model.path.join(dir), &ws.join("src/test/java").join(dir)).map_err(|e| format!("could not place the Dafny runtime: {e}"))?;
+        copy_java(&model.path.join(dir), &ws.join("src/test/java").join(dir))
+            .map_err(|e| format!("could not place the Dafny runtime: {e}"))?;
     }
     let all = cases(&t5.args, cx.settings.seed, runs_for_t5(cx));
     let out_file = ws.join(".qedseal-differential.txt");

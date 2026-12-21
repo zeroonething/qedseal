@@ -23,12 +23,17 @@ fn bundled(root: &Path, argv: &[&str]) -> Run {
 }
 
 fn ruby_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
         if p.is_dir() {
-            if !matches!(name.as_str(), "vendor" | "node_modules" | ".git" | "tmp" | "log" | ".qedseal" | ".bundle") {
+            if !matches!(
+                name.as_str(),
+                "vendor" | "node_modules" | ".git" | "tmp" | "log" | ".qedseal" | ".bundle"
+            ) {
                 ruby_files(root, &p, out);
             }
         } else if name.ends_with(".rb") && out.len() < 1000 {
@@ -50,11 +55,18 @@ impl Toolchain for Ruby {
 
     fn detect(&self, root: &Path) -> (bool, Vec<String>, Value) {
         let ok = root.join("Gemfile").exists() || root.join("Rakefile").exists();
-        (ok, vec![if ok { "Gemfile found" } else { "no Gemfile" }.into()], json!({}))
+        (
+            ok,
+            vec![if ok { "Gemfile found" } else { "no Gemfile" }.into()],
+            json!({}),
+        )
     }
 
     fn version_commands(&self, _cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
-        vec![("ruby", sv(&["ruby", "-v"])), ("bundler", sv(&["bundle", "-v"]))]
+        vec![
+            ("ruby", sv(&["ruby", "-v"])),
+            ("bundler", sv(&["bundle", "-v"])),
+        ]
     }
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
@@ -80,26 +92,74 @@ impl Toolchain for Ruby {
             }
         }
         let mut syntax = match (failed, could_not) {
-            (Some((f, out)), _) => step(Tier::T0, "syntax", Verdict::Refused, format!("`ruby -wc {f}` failed:\n{out}")),
-            (None, Some(e)) => step(Tier::T0, "syntax", Verdict::CouldNotTell, format!("ruby could not run: {e}. {}", self.install_hint())),
-            (None, None) => step(Tier::T0, "syntax", Verdict::Accepted, format!("`ruby -wc` passed on {} files", files.len())),
+            (Some((f, out)), _) => step(
+                Tier::T0,
+                "syntax",
+                Verdict::Refused,
+                format!("`ruby -wc {f}` failed:\n{out}"),
+            ),
+            (None, Some(e)) => step(
+                Tier::T0,
+                "syntax",
+                Verdict::CouldNotTell,
+                format!("ruby could not run: {e}. {}", self.install_hint()),
+            ),
+            (None, None) => step(
+                Tier::T0,
+                "syntax",
+                Verdict::Accepted,
+                format!("`ruby -wc` passed on {} files", files.len()),
+            ),
         };
         syntax.duration_ms = Some(started.elapsed().as_millis() as u64);
-        syntax.command = Some(RunCommand { argv: sv(&["ruby", "-wc", "<each .rb file>"]), cwd: ".".into(), timeout_ms: cx.settings.step_timeout_ms });
+        syntax.command = Some(RunCommand {
+            argv: sv(&["ruby", "-wc", "<each .rb file>"]),
+            cwd: ".".into(),
+            timeout_ms: cx.settings.step_timeout_ms,
+        });
         let mut out = vec![syntax];
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if cx.has(".rubocop.yml") {
-            out.push(tool_step(cx, self, Tier::T0, "rubocop", &bundled(&cx.root, &["rubocop", "--format", "simple"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "rubocop",
+                &bundled(&cx.root, &["rubocop", "--format", "simple"]),
+            ));
         } else if cx.has(".standard.yml") {
-            out.push(tool_step(cx, self, Tier::T0, "standard", &bundled(&cx.root, &["standardrb"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "standard",
+                &bundled(&cx.root, &["standardrb"]),
+            ));
         } else {
-            out.push(step(Tier::T0, "lint", Verdict::Skipped, "no RuboCop or Standard configuration"));
+            out.push(step(
+                Tier::T0,
+                "lint",
+                Verdict::Skipped,
+                "no RuboCop or Standard configuration",
+            ));
         }
         if cx.has("sorbet/config") {
-            out.push(tool_step(cx, self, Tier::T0, "sorbet", &bundled(&cx.root, &["srb", "tc"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "sorbet",
+                &bundled(&cx.root, &["srb", "tc"]),
+            ));
         } else if cx.has("Steepfile") {
-            out.push(tool_step(cx, self, Tier::T0, "steep", &bundled(&cx.root, &["steep", "check"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "steep",
+                &bundled(&cx.root, &["steep", "check"]),
+            ));
         }
         out
     }
@@ -117,7 +177,13 @@ impl Toolchain for Ruby {
         } else {
             bundled(
                 &cx.root,
-                &["ruby", "-Ilib", "-Itest", "-e", "Dir['test/**/*_test.rb'].sort.each { |f| require File.expand_path(f) }"],
+                &[
+                    "ruby",
+                    "-Ilib",
+                    "-Itest",
+                    "-e",
+                    "Dir['test/**/*_test.rb'].sort.each { |f| require File.expand_path(f) }",
+                ],
             )
         }
     }
@@ -126,9 +192,23 @@ impl Toolchain for Ruby {
         output.contains("SyntaxError") || output.contains("syntax error")
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
         let src = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
-        let props = runner::props(&src, spec_file, spec, &function.name, cx.settings.seed, super::runs_for(cx, spec))?;
+        let props = runner::props(
+            &src,
+            spec_file,
+            spec,
+            &function.name,
+            cx.settings.seed,
+            super::runs_for(cx, spec),
+        )?;
         let int = |n: i64| n.to_string();
         let seq = |v: &[String]| format!("[{}]", v.join(", "));
         let mut body = String::new();

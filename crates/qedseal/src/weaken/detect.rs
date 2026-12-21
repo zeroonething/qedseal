@@ -387,7 +387,11 @@ impl Assertion {
     fn display(&self) -> String {
         let not = if self.negated { "not." } else { "" };
         let args = if self.args.is_empty() { "()" } else { "(...)" };
-        if let Some((_, m)) = self.matcher.split_once(':').filter(|_| self.matcher.starts_with("native-")) {
+        if let Some((_, m)) = self
+            .matcher
+            .split_once(':')
+            .filter(|_| self.matcher.starts_with("native-"))
+        {
             m.to_string()
         } else if self.matcher.is_empty() {
             "expect(...)".to_string()

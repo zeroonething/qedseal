@@ -32,7 +32,12 @@ fn module_path(file: &str) -> String {
 }
 
 fn join_path(parts: &[&str]) -> String {
-    parts.iter().filter(|p| !p.is_empty()).cloned().collect::<Vec<_>>().join("::")
+    parts
+        .iter()
+        .filter(|p| !p.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("::")
 }
 
 /// Append a module to a source file in the workspace.
@@ -108,7 +113,13 @@ impl Toolchain for Rust {
     }
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
-        let mut out = vec![tool_step(cx, self, Tier::T0, "build", &Run::new(&["cargo", "check", "--all-targets", "--quiet"]))];
+        let mut out = vec![tool_step(
+            cx,
+            self,
+            Tier::T0,
+            "build",
+            &Run::new(&["cargo", "check", "--all-targets", "--quiet"]),
+        )];
         let lint = cx
             .cfg_argv("lintCommand")
             .map(Run::argv)
@@ -146,15 +157,25 @@ impl Toolchain for Rust {
         let blocks: Vec<&Block> = spec.properties_of(short_name(&function.name)).collect();
         let paths = test_paths(&spec_src, spec_file, &function.file, &blocks);
         if paths.is_empty() {
-            return Err(format!("the properties of {} in {spec_file} declare no test function", function.name));
+            return Err(format!(
+                "the properties of {} in {spec_file} declare no test function",
+                function.name
+            ));
         }
         include_spec(ws, &function.file, spec_file)?;
-        let target = if ws.join("src/lib.rs").exists() { "--lib" } else { "--bins" };
+        let target = if ws.join("src/lib.rs").exists() {
+            "--lib"
+        } else {
+            "--bins"
+        };
         let mut argv = sv(&["cargo", "test", "--quiet", target, "--", "--exact"]);
         argv.extend(paths);
         let mut run = Run::argv(argv);
         run.env = vec![
-            ("PROPTEST_CASES".into(), super::runs_for(cx, spec).to_string()),
+            (
+                "PROPTEST_CASES".into(),
+                super::runs_for(cx, spec).to_string(),
+            ),
             ("PROPTEST_RNG_SEED".into(), cx.settings.seed.to_string()),
             ("PROPTEST_DISABLE_FAILURE_PERSISTENCE".into(), "1".into()),
         ];
@@ -189,18 +210,34 @@ impl Toolchain for Rust {
     }
 }
 
-fn kani(tc: &Rust, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, f: &FunctionRef) -> StepResult {
+fn kani(
+    tc: &Rust,
+    cx: &Cx,
+    ws: &Path,
+    spec_file: &str,
+    spec: &NativeSpec,
+    f: &FunctionRef,
+) -> StepResult {
     let fn_re = Regex::new(r"\bfn\s+(\w+)\s*\(").expect("regex");
     let harnesses: Vec<String> = spec
         .proofs_of(short_name(&f.name))
-        .flat_map(|b| fn_re.captures_iter(&b.text).map(|c| c[1].to_string()).collect::<Vec<_>>())
+        .flat_map(|b| {
+            fn_re
+                .captures_iter(&b.text)
+                .map(|c| c[1].to_string())
+                .collect::<Vec<_>>()
+        })
         .collect();
     if harnesses.is_empty() {
         return step(
             Tier::T4,
             "kani",
             Verdict::Refused,
-            format!("{spec_file} opts {} in to T4 but has no `qedseal: proof {}` block with a #[kani::proof] fn", f.name, short_name(&f.name)),
+            format!(
+                "{spec_file} opts {} in to T4 but has no `qedseal: proof {}` block with a #[kani::proof] fn",
+                f.name,
+                short_name(&f.name)
+            ),
         );
     }
     if let Err(why) = include_spec(ws, &f.file, spec_file) {
@@ -217,7 +254,10 @@ fn kani(tc: &Rust, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, f: &F
     let unwinding = out.contains("unwinding assertion") && out.contains("FAILURE");
     let verdict = if r.timed_out || r.spawn_error.is_some() {
         Verdict::CouldNotTell
-    } else if r.exit_code == Some(0) && out.contains("VERIFICATION:- SUCCESSFUL") && !out.contains("VERIFICATION:- FAILED") {
+    } else if r.exit_code == Some(0)
+        && out.contains("VERIFICATION:- SUCCESSFUL")
+        && !out.contains("VERIFICATION:- FAILED")
+    {
         Verdict::Accepted
     } else if unwinding {
         Verdict::CouldNotTell
@@ -232,13 +272,31 @@ fn kani(tc: &Rust, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, f: &F
         }
     };
     let summary = match verdict {
-        Verdict::Accepted => format!("Kani proved {} harness(es) for {}: {}", harnesses.len(), f.name, harnesses.join(", ")),
+        Verdict::Accepted => format!(
+            "Kani proved {} harness(es) for {}: {}",
+            harnesses.len(),
+            f.name,
+            harnesses.join(", ")
+        ),
         Verdict::Refused if out.contains("VERIFICATION:- FAILED") => {
-            format!("Kani found a failing input for {}:\n{}", f.name, tail(&failed_checks(&out), 12))
+            format!(
+                "Kani found a failing input for {}:\n{}",
+                f.name,
+                tail(&failed_checks(&out), 12)
+            )
         }
-        Verdict::Refused => format!("the Kani harnesses do not compile:\n{}", tail(out.trim(), 12)),
-        _ if unwinding => format!("Kani hit its unwinding bound before covering every case of {}: add #[kani::unwind(n)]", f.name),
-        _ if r.timed_out => format!("Kani did not finish within {}s", cx.settings.step_timeout_ms / 1000),
+        Verdict::Refused => format!(
+            "the Kani harnesses do not compile:\n{}",
+            tail(out.trim(), 12)
+        ),
+        _ if unwinding => format!(
+            "Kani hit its unwinding bound before covering every case of {}: add #[kani::unwind(n)]",
+            f.name
+        ),
+        _ if r.timed_out => format!(
+            "Kani did not finish within {}s",
+            cx.settings.step_timeout_ms / 1000
+        ),
         _ => format!(
             "Kani could not run: {}. Install it with cargo install --locked kani-verifier && cargo kani setup",
             r.spawn_error.clone().unwrap_or_else(|| tail(out.trim(), 4))
@@ -246,7 +304,11 @@ fn kani(tc: &Rust, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, f: &F
     };
     let mut s = step(Tier::T4, "kani", verdict, summary);
     s.details.insert("harnesses".into(), json!(harnesses));
-    s.command = Some(RunCommand { argv: run.argv.clone(), cwd: ".".into(), timeout_ms: cx.settings.step_timeout_ms });
+    s.command = Some(RunCommand {
+        argv: run.argv.clone(),
+        cwd: ".".into(),
+        timeout_ms: cx.settings.step_timeout_ms,
+    });
     s.duration_ms = Some(r.duration_ms);
     s
 }
@@ -266,10 +328,15 @@ fn param_types(source: &str, path: &str, name: &str) -> Option<Vec<String>> {
         if out.is_some() || n.kind() != "function_item" {
             return;
         }
-        if n.child_by_field_name("name").map(|c| syntax::text(c, source)) != Some(name) {
+        if n.child_by_field_name("name")
+            .map(|c| syntax::text(c, source))
+            != Some(name)
+        {
             return;
         }
-        let Some(params) = n.child_by_field_name("parameters") else { return };
+        let Some(params) = n.child_by_field_name("parameters") else {
+            return;
+        };
         let mut types = Vec::new();
         let mut cursor = params.walk();
         for p in params.named_children(&mut cursor) {
@@ -289,7 +356,11 @@ fn shipped_literal(a: &Arg, ty: &str) -> String {
         Arg::Int(n) => format!("{n} as {ty}"),
         Arg::Bool(b) => b.to_string(),
         Arg::Seq(v) => {
-            let items = v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+            let items = v
+                .iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             if ty.starts_with('&') {
                 format!("&[{items}]")
             } else {
@@ -305,34 +376,59 @@ fn model_literal(a: &Arg) -> String {
         Arg::Bool(b) => b.to_string(),
         Arg::Seq(v) => format!(
             "&::dafny_runtime::seq![{}]",
-            v.iter().map(|n| format!("::dafny_runtime::int!({n}i64)")).collect::<Vec<_>>().join(", ")
+            v.iter()
+                .map(|n| format!("::dafny_runtime::int!({n}i64)"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
 
-fn differential(tc: &Rust, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Result<HarnessRun, String> {
+fn differential(
+    tc: &Rust,
+    cx: &Cx,
+    ws: &Path,
+    f: &FunctionRef,
+    t5: &T5,
+    model: &Model,
+) -> Result<HarnessRun, String> {
     if f.name.contains('.') {
         return Err("T5 in Rust covers free functions, not methods".into());
     }
     let model_rs = model.path.join("src").join("model.rs");
     let runtime = model.path.join("runtime");
     if !model_rs.exists() || !runtime.join("Cargo.toml").exists() {
-        return Err(format!("Dafny's Rust translation is incomplete in {}", model.path.display()));
+        return Err(format!(
+            "Dafny's Rust translation is incomplete in {}",
+            model.path.display()
+        ));
     }
     let source = std::fs::read_to_string(ws.join(&f.file)).map_err(|e| e.to_string())?;
-    let types = param_types(&source, &f.file, &f.name).ok_or_else(|| format!("could not find fn {} in {}", f.name, f.file))?;
+    let types = param_types(&source, &f.file, &f.name)
+        .ok_or_else(|| format!("could not find fn {} in {}", f.name, f.file))?;
     if types.len() != t5.args.len() {
-        return Err(format!("{} takes {} parameters but the t5 marker gives {} argument types", f.name, types.len(), t5.args.len()));
+        return Err(format!(
+            "{} takes {} parameters but the t5 marker gives {} argument types",
+            f.name,
+            types.len(),
+            t5.args.len()
+        ));
     }
     for (ty, a) in types.iter().zip(&t5.args) {
-        if matches!(a, ArgType::SeqInt { .. }) && !(ty.starts_with("&[") || ty.starts_with("Vec<")) {
-            return Err(format!("a seq argument needs a slice or Vec parameter, found `{ty}`"));
+        if matches!(a, ArgType::SeqInt { .. }) && !(ty.starts_with("&[") || ty.starts_with("Vec<"))
+        {
+            return Err(format!(
+                "a seq argument needs a slice or Vec parameter, found `{ty}`"
+            ));
         }
     }
     // The Dafny runtime as a dev-dependency of the workspace copy.
     let manifest = ws.join("Cargo.toml");
     let mut toml = std::fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
-    let dep = format!("dafny_runtime = {{ path = {:?} }}\n", runtime.display().to_string());
+    let dep = format!(
+        "dafny_runtime = {{ path = {:?} }}\n",
+        runtime.display().to_string()
+    );
     if let Some(i) = toml.find("[dev-dependencies]") {
         let at = i + "[dev-dependencies]".len();
         toml.insert_str(at, &format!("\n{dep}"));
@@ -366,11 +462,33 @@ fn differential(tc: &Rust, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: 
         model_rs.display().to_string()
     );
     append_module(ws, &f.file, &harness)?;
-    let target = if ws.join("src/lib.rs").exists() { "--lib" } else { "--bins" };
-    let path = join_path(&[&module_path(&f.file), "__qedseal_differential", "qedseal_differential"]);
-    let mut run = Run::argv(sv(&["cargo", "test", "--quiet", target, "--", "--exact", &path, "--nocapture", "--test-threads=1"]));
+    let target = if ws.join("src/lib.rs").exists() {
+        "--lib"
+    } else {
+        "--bins"
+    };
+    let path = join_path(&[
+        &module_path(&f.file),
+        "__qedseal_differential",
+        "qedseal_differential",
+    ]);
+    let mut run = Run::argv(sv(&[
+        "cargo",
+        "test",
+        "--quiet",
+        target,
+        "--",
+        "--exact",
+        &path,
+        "--nocapture",
+        "--test-threads=1",
+    ]));
     run.env = tc.ws_env(cx);
-    Ok(HarnessRun { run, cases: all, output: None })
+    Ok(HarnessRun {
+        run,
+        cases: all,
+        output: None,
+    })
 }
 
 #[cfg(test)]

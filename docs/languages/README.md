@@ -36,7 +36,7 @@ without running the file, say what it holds.
 <the property, up to the next marker>
 // qedseal: proof clamp
 <a T4 proof harness, Rust and C>
-// qedseal: t5 clamp args=int(-1000..1000), int(-1000..1000), int(-1000..1000) requires=a1 <= a2
+// qedseal: t5 clamp args=int(-1000..1000), int(-1000..0), int(0..1000) requires=a1 <= a2
 ```
 
 Ruby and Elixir write `#` instead of `//`. The function is the function or

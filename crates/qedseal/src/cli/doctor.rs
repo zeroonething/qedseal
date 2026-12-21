@@ -134,7 +134,12 @@ pub fn doctor(cwd: &std::path::Path) -> DoctorReport {
                         .filter(|l| l.is_native())
                     {
                         match crate::native::missing_toolchain(lang, root, &config.adapter_config) {
-                            None => check(&mut checks, "toolchain", true, format!("{} tools found", lang.name())),
+                            None => check(
+                                &mut checks,
+                                "toolchain",
+                                true,
+                                format!("{} tools found", lang.name()),
+                            ),
                             Some(why) => check(&mut checks, "toolchain", false, why),
                         }
                     }

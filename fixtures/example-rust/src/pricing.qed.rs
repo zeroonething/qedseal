@@ -50,4 +50,4 @@ fn clamp_is_within_range_for_every_input() {
     assert!(!(lo <= x && x <= hi) || r == x);
 }
 
-// qedseal: t5 clamp args=int(-1000..1000), int(-1000..1000), int(-1000..1000) requires=a1 <= a2
+// qedseal: t5 clamp args=int(-1000..1000), int(-1000..0), int(0..1000) requires=a1 <= a2

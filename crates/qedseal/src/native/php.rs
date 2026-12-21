@@ -12,12 +12,17 @@ use std::path::{Path, PathBuf};
 pub struct Php;
 
 fn php_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
         if p.is_dir() {
-            if !matches!(name.as_str(), "vendor" | "node_modules" | ".git" | "storage" | "var" | "cache" | ".qedseal") {
+            if !matches!(
+                name.as_str(),
+                "vendor" | "node_modules" | ".git" | "storage" | "var" | "cache" | ".qedseal"
+            ) {
                 php_files(root, &p, out);
             }
         } else if name.ends_with(".php") && out.len() < 500 {
@@ -42,13 +47,27 @@ impl Toolchain for Php {
 
     fn detect(&self, root: &Path) -> (bool, Vec<String>, Value) {
         let ok = root.join("composer.json").exists();
-        (ok, vec![if ok { "composer.json found" } else { "no composer.json" }.into()], json!({}))
+        (
+            ok,
+            vec![
+                if ok {
+                    "composer.json found"
+                } else {
+                    "no composer.json"
+                }
+                .into(),
+            ],
+            json!({}),
+        )
     }
 
     fn version_commands(&self, cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
         vec![
             ("php", sv(&["php", "--version"])),
-            ("phpunit", vec![bin(&cx.root, "phpunit"), "--version".into()]),
+            (
+                "phpunit",
+                vec![bin(&cx.root, "phpunit"), "--version".into()],
+            ),
         ]
     }
 
@@ -68,11 +87,33 @@ impl Toolchain for Php {
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if has("phpstan.neon") || has("phpstan.neon.dist") || has("phpstan.dist.neon") {
-            out.push(tool_step(cx, self, Tier::T0, "phpstan", &Run::argv(vec![bin(&cx.root, "phpstan"), "analyse".into(), "--no-progress".into(), "--no-interaction".into()])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "phpstan",
+                &Run::argv(vec![
+                    bin(&cx.root, "phpstan"),
+                    "analyse".into(),
+                    "--no-progress".into(),
+                    "--no-interaction".into(),
+                ]),
+            ));
         } else if has("psalm.xml") || has("psalm.xml.dist") {
-            out.push(tool_step(cx, self, Tier::T0, "psalm", &Run::argv(vec![bin(&cx.root, "psalm"), "--no-progress".into()])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "psalm",
+                &Run::argv(vec![bin(&cx.root, "psalm"), "--no-progress".into()]),
+            ));
         } else {
-            out.push(step(Tier::T0, "types", Verdict::Skipped, "no PHPStan or Psalm configuration"));
+            out.push(step(
+                Tier::T0,
+                "types",
+                Verdict::Skipped,
+                "no PHPStan or Psalm configuration",
+            ));
         }
         out
     }
@@ -92,9 +133,23 @@ impl Toolchain for Php {
         output.contains("Parse error") || output.contains("PHP Fatal error:  Uncaught ParseError")
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
         let src = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
-        let props = runner::props(&src, spec_file, spec, &function.name, cx.settings.seed, super::runs_for(cx, spec))?;
+        let props = runner::props(
+            &src,
+            spec_file,
+            spec,
+            &function.name,
+            cx.settings.seed,
+            super::runs_for(cx, spec),
+        )?;
         let int = |n: i64| n.to_string();
         let seq = |v: &[String]| format!("[{}]", v.join(", "));
         let mut body = String::new();
@@ -109,7 +164,11 @@ impl Toolchain for Php {
                 ));
             }
         }
-        let autoload = if ws.join("vendor/autoload.php").exists() { "require __DIR__ . '/vendor/autoload.php';\n" } else { "" };
+        let autoload = if ws.join("vendor/autoload.php").exists() {
+            "require __DIR__ . '/vendor/autoload.php';\n"
+        } else {
+            ""
+        };
         let harness = format!(
             "<?php\n{autoload}require __DIR__ . '/{spec_file}';\n$qed_pass = [];\nfunction qed_check(int $k, int $i, string $a, $r): void {{\n    global $qed_pass;\n    if ($r === null) {{ return; }}\n    if ($r !== true) {{ echo \"QEDPROP\\t$k\\t$i\\tFAIL\\t$a\\n\"; exit(1); }}\n    $qed_pass[$k] = ($qed_pass[$k] ?? 0) + 1;\n}}\n{body}for ($k = 0; $k < {}; $k++) {{ if (($qed_pass[$k] ?? 0) === 0) {{ echo \"QEDPROP\\t$k\\tVACUOUS\\n\"; exit(1); }} }}\n",
             props.len()

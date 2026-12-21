@@ -21,7 +21,9 @@ pub fn run(args: Args, _g: &Globals) -> QedResult<i32> {
                 ErrorKind::Usage,
                 format!("no built-in adapter for `{}`", args.language),
             )
-            .next("qedseal adapter go|rust|java|kotlin|csharp|php|ruby|c|cpp|scala|swift|dart|elixir")
+            .next(
+                "qedseal adapter go|rust|java|kotlin|csharp|php|ruby|c|cpp|scala|swift|dart|elixir",
+            )
         })?;
     Ok(crate::native::server::serve(lang))
 }

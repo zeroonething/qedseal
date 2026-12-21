@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 pub struct DotNet;
 
 /// The MSBuild line that keeps specs out of the shipped assembly.
-pub const EXCLUDE: &str = "<DefaultItemExcludes>$(DefaultItemExcludes);**/*.qed.cs</DefaultItemExcludes>";
+pub const EXCLUDE: &str =
+    "<DefaultItemExcludes>$(DefaultItemExcludes);**/*.qed.cs</DefaultItemExcludes>";
 
 /// Make sure Directory.Build.props keeps `*.qed.cs` specs out of every
 /// project's default items. Returns true when it changed the file.
@@ -59,12 +60,17 @@ fn files_with_ext(root: &Path, ext: &str, depth: usize, out: &mut Vec<PathBuf>) 
     if depth > 6 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(root) else { return };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
         if p.is_dir() {
-            if !matches!(name.as_str(), "bin" | "obj" | ".git" | "node_modules" | ".qedseal") {
+            if !matches!(
+                name.as_str(),
+                "bin" | "obj" | ".git" | "node_modules" | ".qedseal"
+            ) {
                 files_with_ext(&p, ext, depth + 1, out);
             }
         } else if name.ends_with(ext) {
@@ -89,7 +95,9 @@ fn include(project: &Path, files: &[PathBuf]) -> Result<(), String> {
         .iter()
         .map(|f| format!("    <Compile Include=\"{}\" />\n", f.display()))
         .collect();
-    let at = text.rfind("</Project>").ok_or("the test project has no </Project>")?;
+    let at = text
+        .rfind("</Project>")
+        .ok_or("the test project has no </Project>")?;
     let mut out = text.clone();
     out.insert_str(at, &format!("  <ItemGroup>\n{items}  </ItemGroup>\n"));
     std::fs::write(project, out).map_err(|e| e.to_string())
@@ -105,7 +113,12 @@ pub fn pin_properties(spec: &str, seed: u64, runs: u32) -> String {
         let mut out = vec![format!("MaxTest = {runs}"), format!("Replay = \"{s},{g}\"")];
         out.extend(
             args.iter()
-                .filter(|a| !matches!(a.split('=').next().unwrap_or("").trim(), "MaxTest" | "Replay" | "QuietOnSuccess"))
+                .filter(|a| {
+                    !matches!(
+                        a.split('=').next().unwrap_or("").trim(),
+                        "MaxTest" | "Replay" | "QuietOnSuccess"
+                    )
+                })
                 .cloned(),
         );
         format!("{m}({})", out.join(", "))
@@ -142,7 +155,13 @@ impl Toolchain for DotNet {
     }
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
-        let mut out = vec![tool_step(cx, self, Tier::T0, "build", &dotnet(&["build", "-nologo", "-v", "q"]))];
+        let mut out = vec![tool_step(
+            cx,
+            self,
+            Tier::T0,
+            "build",
+            &dotnet(&["build", "-nologo", "-v", "q"]),
+        )];
         match cx.cfg_argv("lintCommand") {
             Some(lint) => out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint))),
             None => out.push(step(
@@ -169,20 +188,41 @@ impl Toolchain for DotNet {
         output.contains("error CS") || output.contains("Build FAILED")
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
-        let project = test_project(ws).ok_or("no test project (a .csproj referencing Microsoft.NET.Test.Sdk) to run the spec in")?;
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
+        let project = test_project(ws).ok_or(
+            "no test project (a .csproj referencing Microsoft.NET.Test.Sdk) to run the spec in",
+        )?;
         let short = short_name(&function.name);
         let method = Regex::new(r"\b(?:bool|void|Property|Task)\s+(\w+)\s*\(").expect("regex");
         let methods: Vec<String> = spec
             .properties_of(short)
-            .flat_map(|b| method.captures_iter(&b.text).map(|c| c[1].to_string()).collect::<Vec<_>>())
+            .flat_map(|b| {
+                method
+                    .captures_iter(&b.text)
+                    .map(|c| c[1].to_string())
+                    .collect::<Vec<_>>()
+            })
             .collect();
         if methods.is_empty() {
-            return Err(format!("the properties of {} in {spec_file} declare no [Property] method", function.name));
+            return Err(format!(
+                "the properties of {} in {spec_file} declare no [Property] method",
+                function.name
+            ));
         }
         let path = ws.join(spec_file);
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        std::fs::write(&path, pin_properties(&text, cx.settings.seed, super::runs_for(cx, spec))).map_err(|e| e.to_string())?;
+        std::fs::write(
+            &path,
+            pin_properties(&text, cx.settings.seed, super::runs_for(cx, spec)),
+        )
+        .map_err(|e| e.to_string())?;
         include(&project, &[path])?;
         let stem = spec_file.rsplit('/').next().unwrap_or(spec_file);
         let stem = stem.strip_suffix(".qed.cs").unwrap_or(stem);
@@ -190,17 +230,32 @@ impl Toolchain for DotNet {
             .ok()
             .and_then(|r| r.captures(&text).map(|c| c[1].to_string()))
             .unwrap_or_else(|| format!("{stem}Qed"));
-        let ns = namespace_of(&text).map(|n| format!("{n}.")).unwrap_or_default();
+        let ns = namespace_of(&text)
+            .map(|n| format!("{n}."))
+            .unwrap_or_default();
         let filter = methods
             .iter()
             .map(|m| format!("FullyQualifiedName={ns}{class}.{m}"))
             .collect::<Vec<_>>()
             .join("|");
-        let proj = project.strip_prefix(ws).unwrap_or(&project).display().to_string();
-        Ok(dotnet(&["test", &proj, "-nologo", "-v", "q", "--filter", &filter]))
+        let proj = project
+            .strip_prefix(ws)
+            .unwrap_or(&project)
+            .display()
+            .to_string();
+        Ok(dotnet(&[
+            "test", &proj, "-nologo", "-v", "q", "--filter", &filter,
+        ]))
     }
 
-    fn differential(&self, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Option<Result<HarnessRun, String>> {
+    fn differential(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        f: &FunctionRef,
+        t5: &T5,
+        model: &Model,
+    ) -> Option<Result<HarnessRun, String>> {
         Some(differential(cx, ws, f, t5, model))
     }
 
@@ -211,18 +266,36 @@ impl Toolchain for DotNet {
 
 fn cs_literal(a: &Arg, ty: &str) -> Result<String, String> {
     let t = ty.trim();
-    let list = |v: &[i64], suffix: &str| v.iter().map(|n| format!("{n}{suffix}")).collect::<Vec<_>>().join(", ");
+    let list = |v: &[i64], suffix: &str| {
+        v.iter()
+            .map(|n| format!("{n}{suffix}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     Ok(match (a, t) {
-        (Arg::Int(n), "int" | "short" | "byte" | "sbyte" | "Int32" | "Int16") => format!("({t}){n}"),
+        (Arg::Int(n), "int" | "short" | "byte" | "sbyte" | "Int32" | "Int16") => {
+            format!("({t}){n}")
+        }
         (Arg::Int(n), "long" | "Int64") => format!("{n}L"),
-        (Arg::Int(n), "BigInteger" | "System.Numerics.BigInteger") => format!("new System.Numerics.BigInteger({n}L)"),
+        (Arg::Int(n), "BigInteger" | "System.Numerics.BigInteger") => {
+            format!("new System.Numerics.BigInteger({n}L)")
+        }
         (Arg::Bool(b), "bool" | "Boolean") => b.to_string(),
         (Arg::Seq(v), "int[]") => format!("new int[] {{ {} }}", list(v, "")),
         (Arg::Seq(v), "long[]") => format!("new long[] {{ {} }}", list(v, "L")),
         (Arg::Seq(v), "List<int>" | "IList<int>" | "IReadOnlyList<int>" | "IEnumerable<int>") => {
             format!("new List<int> {{ {} }}", list(v, ""))
         }
-        _ => return Err(format!("QEDseal cannot pass a Dafny {} as a C# `{t}`", match a { Arg::Int(_) => "int", Arg::Bool(_) => "bool", Arg::Seq(_) => "seq<int>" })),
+        _ => {
+            return Err(format!(
+                "QEDseal cannot pass a Dafny {} as a C# `{t}`",
+                match a {
+                    Arg::Int(_) => "int",
+                    Arg::Bool(_) => "bool",
+                    Arg::Seq(_) => "seq<int>",
+                }
+            ));
+        }
     })
 }
 
@@ -232,21 +305,38 @@ fn model_literal(a: &Arg) -> String {
         Arg::Bool(b) => b.to_string(),
         Arg::Seq(v) => format!(
             "Dafny.Sequence<System.Numerics.BigInteger>.FromElements({})",
-            v.iter().map(|n| format!("new System.Numerics.BigInteger({n}L)")).collect::<Vec<_>>().join(", ")
+            v.iter()
+                .map(|n| format!("new System.Numerics.BigInteger({n}L)"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
 
-fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Result<HarnessRun, String> {
+fn differential(
+    cx: &Cx,
+    ws: &Path,
+    f: &FunctionRef,
+    t5: &T5,
+    model: &Model,
+) -> Result<HarnessRun, String> {
     if !f.name.contains('.') {
         return Err("a C# method lives in a class".into());
     }
     let project = test_project(ws).ok_or("no test project to run the differential harness in")?;
     let source = std::fs::read_to_string(ws.join(&f.file)).map_err(|e| e.to_string())?;
-    let ns = namespace_of(&source).map(|n| format!("{n}.")).unwrap_or_default();
-    let types = super::param_types(Lang::CSharp, &source, &f.file, &f.name).ok_or_else(|| format!("could not find {} in {}", f.name, f.file))?;
+    let ns = namespace_of(&source)
+        .map(|n| format!("{n}."))
+        .unwrap_or_default();
+    let types = super::param_types(Lang::CSharp, &source, &f.file, &f.name)
+        .ok_or_else(|| format!("could not find {} in {}", f.name, f.file))?;
     if types.len() != t5.args.len() {
-        return Err(format!("{} takes {} parameters but the t5 marker gives {} argument types", f.name, types.len(), t5.args.len()));
+        return Err(format!(
+            "{} takes {} parameters but the t5 marker gives {} argument types",
+            f.name,
+            types.len(),
+            t5.args.len()
+        ));
     }
     let all = cases(&t5.args, cx.settings.seed, runs_for_t5(cx));
     let out_file = ws.join(".qedseal-differential.txt");
@@ -271,9 +361,21 @@ fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> 
     let harness_path = ws.join(".qedseal-differential.cs");
     std::fs::write(&harness_path, harness).map_err(|e| e.to_string())?;
     include(&project, &[model.path.clone(), harness_path])?;
-    let proj = project.strip_prefix(ws).unwrap_or(&project).display().to_string();
+    let proj = project
+        .strip_prefix(ws)
+        .unwrap_or(&project)
+        .display()
+        .to_string();
     Ok(HarnessRun {
-        run: dotnet(&["test", &proj, "-nologo", "-v", "q", "--filter", "FullyQualifiedName=QedSeal.QedsealDifferential.Differential"]),
+        run: dotnet(&[
+            "test",
+            &proj,
+            "-nologo",
+            "-v",
+            "q",
+            "--filter",
+            "FullyQualifiedName=QedSeal.QedsealDifferential.Differential",
+        ]),
         cases: all,
         output: Some(out_file),
     })
@@ -285,8 +387,15 @@ mod tests {
 
     #[test]
     fn properties_are_pinned() {
-        let out = pin_properties("[Property]\npublic bool A(int x) => true;\n[ Property(MaxTest = 5, Arbitrary = new[] { typeof(G) })]", 1, 300);
-        assert!(out.starts_with("[Property(MaxTest = 300, Replay = \""), "{out}");
+        let out = pin_properties(
+            "[Property]\npublic bool A(int x) => true;\n[ Property(MaxTest = 5, Arbitrary = new[] { typeof(G) })]",
+            1,
+            300,
+        );
+        assert!(
+            out.starts_with("[Property(MaxTest = 300, Replay = \""),
+            "{out}"
+        );
         assert!(out.contains("[ Property(MaxTest = 300, Replay = "), "{out}");
         assert!(out.ends_with("Arbitrary = new[] { typeof(G) })]"), "{out}");
     }

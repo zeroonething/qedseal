@@ -192,7 +192,10 @@ fn c_declarator_name(node: Node<'_>, source: &str) -> Option<String> {
     let mut d = node.child_by_field_name("declarator")?;
     loop {
         match d.kind() {
-            "identifier" | "field_identifier" | "qualified_identifier" | "destructor_name"
+            "identifier"
+            | "field_identifier"
+            | "qualified_identifier"
+            | "destructor_name"
             | "operator_name" => return Some(syntax::text(d, source).replace("::", ".")),
             _ => d = d.child_by_field_name("declarator")?,
         }
@@ -289,9 +292,10 @@ fn collect_native(
         (Lang::Rust, "function_item") => named(),
         (Lang::Java, "method_declaration" | "constructor_declaration") => named(),
         (Lang::Kotlin, "function_declaration") => named(),
-        (Lang::CSharp, "method_declaration" | "constructor_declaration" | "local_function_statement") => {
-            named()
-        }
+        (
+            Lang::CSharp,
+            "method_declaration" | "constructor_declaration" | "local_function_statement",
+        ) => named(),
         (Lang::Php, "function_definition" | "method_declaration") => named(),
         (Lang::Ruby, "method" | "singleton_method") => named(),
         (Lang::C | Lang::Cpp, "function_definition") => c_declarator_name(node, source),
@@ -325,23 +329,33 @@ fn collect_native(
         (Lang::Rust, "trait_item") => named(),
         (
             Lang::Java,
-            "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration",
+            "class_declaration"
+            | "interface_declaration"
+            | "enum_declaration"
+            | "record_declaration",
         ) => named(),
         (Lang::Kotlin, "class_declaration" | "object_declaration") => named(),
         (
             Lang::CSharp,
-            "class_declaration" | "struct_declaration" | "record_declaration"
+            "class_declaration"
+            | "struct_declaration"
+            | "record_declaration"
             | "interface_declaration",
         ) => named(),
         (
             Lang::Php,
-            "class_declaration" | "trait_declaration" | "interface_declaration" | "enum_declaration",
+            "class_declaration"
+            | "trait_declaration"
+            | "interface_declaration"
+            | "enum_declaration",
         ) => named(),
         (Lang::Ruby, "class" | "module") => named().map(|n| n.replace("::", ".")),
         (Lang::Cpp, "class_specifier" | "struct_specifier") => named(),
         (Lang::Scala, "class_definition" | "object_definition" | "trait_definition") => named(),
         (Lang::Swift, "class_declaration" | "protocol_declaration") => named(),
-        (Lang::Dart, "class_declaration" | "mixin_declaration" | "extension_declaration") => named(),
+        (Lang::Dart, "class_declaration" | "mixin_declaration" | "extension_declaration") => {
+            named()
+        }
         (Lang::Elixir, "call") if elixir_target(node, source) == Some("defmodule") => {
             elixir_first_arg(node).map(|a| syntax::text(a, source).to_string())
         }

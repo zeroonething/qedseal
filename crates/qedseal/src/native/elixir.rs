@@ -30,27 +30,61 @@ impl Toolchain for Elixir {
 
     fn detect(&self, root: &Path) -> (bool, Vec<String>, Value) {
         let ok = root.join("mix.exs").exists();
-        (ok, vec![if ok { "mix.exs found" } else { "no mix.exs" }.into()], json!({}))
+        (
+            ok,
+            vec![if ok { "mix.exs found" } else { "no mix.exs" }.into()],
+            json!({}),
+        )
     }
 
     fn version_commands(&self, _cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
-        vec![("elixir", sv(&["elixir", "--short-version"])), ("erlang", sv(&["erl", "-noshell", "-eval", "io:format(\"~s~n\", [erlang:system_info(otp_release)]), halt()."]))]
+        vec![
+            ("elixir", sv(&["elixir", "--short-version"])),
+            (
+                "erlang",
+                sv(&[
+                    "erl",
+                    "-noshell",
+                    "-eval",
+                    "io:format(\"~s~n\", [erlang:system_info(otp_release)]), halt().",
+                ]),
+            ),
+        ]
     }
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
-        let mut out = vec![tool_step(cx, self, Tier::T0, "compile", &mix(&["compile", "--warnings-as-errors", "--force"]))];
+        let mut out = vec![tool_step(
+            cx,
+            self,
+            Tier::T0,
+            "compile",
+            &mix(&["compile", "--warnings-as-errors", "--force"]),
+        )];
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if mix_has(&cx.root, ":credo") {
-            out.push(tool_step(cx, self, Tier::T0, "credo", &mix(&["credo", "--strict"])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "credo",
+                &mix(&["credo", "--strict"]),
+            ));
         } else {
-            out.push(step(Tier::T0, "lint", Verdict::Skipped, "no Credo in mix.exs"));
+            out.push(step(
+                Tier::T0,
+                "lint",
+                Verdict::Skipped,
+                "no Credo in mix.exs",
+            ));
         }
         out
     }
 
     fn test_command(&self, cx: &Cx) -> Run {
-        cx.cfg_argv("testCommand").map(Run::argv).unwrap_or_else(|| mix(&["test"]))
+        cx.cfg_argv("testCommand")
+            .map(Run::argv)
+            .unwrap_or_else(|| mix(&["test"]))
     }
 
     fn tests_cover_spec(&self) -> bool {
@@ -58,10 +92,19 @@ impl Toolchain for Elixir {
     }
 
     fn compile_error(&self, output: &str) -> bool {
-        output.contains("(CompileError)") || output.contains("(SyntaxError)") || output.contains("(TokenMissingError)")
+        output.contains("(CompileError)")
+            || output.contains("(SyntaxError)")
+            || output.contains("(TokenMissingError)")
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
         let src = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
         let lines: Vec<&str> = src.lines().collect();
         // Each property's `property "..." do` line, run as file:line.
@@ -75,7 +118,12 @@ impl Toolchain for Elixir {
             });
             match at {
                 Some(i) => locations.push(format!("{spec_file}:{}", i + 1)),
-                None => return Err(format!("property \"{}\" in {spec_file} has no `property \"...\" do` after its marker", b.name)),
+                None => {
+                    return Err(format!(
+                        "property \"{}\" in {spec_file} has no `property \"...\" do` after its marker",
+                        b.name
+                    ));
+                }
             }
         }
         let seed = (cx.settings.seed % 1_000_000).to_string();

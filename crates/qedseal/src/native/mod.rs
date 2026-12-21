@@ -53,7 +53,10 @@ impl Cx {
     /// A command (`["mvn", "-q", "test"]`) from `adapterConfig`.
     pub fn cfg_argv(&self, key: &str) -> Option<Vec<String>> {
         let arr = self.config.get(key)?.as_array()?;
-        let argv: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+        let argv: Vec<String> = arr
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect();
         (!argv.is_empty() && argv.len() == arr.len()).then_some(argv)
     }
 
@@ -254,11 +257,20 @@ pub fn tool_step(cx: &Cx, tc: &dyn Toolchain, tier: Tier, id: &str, run: &Run) -
     let what = run.argv.join(" ");
     let summary = match verdict {
         Verdict::Accepted => format!("`{what}` passed"),
-        Verdict::Refused => format!("`{what}` failed (exit {})\n{}", r.exit_code.unwrap_or(-1), output_tail(&r, 15)),
-        _ if r.timed_out => format!("`{what}` did not finish within {}s", cx.settings.step_timeout_ms / 1000),
+        Verdict::Refused => format!(
+            "`{what}` failed (exit {})\n{}",
+            r.exit_code.unwrap_or(-1),
+            output_tail(&r, 15)
+        ),
+        _ if r.timed_out => format!(
+            "`{what}` did not finish within {}s",
+            cx.settings.step_timeout_ms / 1000
+        ),
         _ => format!(
             "`{what}` could not run: {}. {}",
-            r.spawn_error.clone().unwrap_or_else(|| "killed by a signal".into()),
+            r.spawn_error
+                .clone()
+                .unwrap_or_else(|| "killed by a signal".into()),
             tc.install_hint()
         ),
     };
@@ -278,7 +290,11 @@ pub fn version_of(cx: &Cx, argv: &[String]) -> Option<String> {
     if r.exit_code != Some(0) {
         return None;
     }
-    let out = if r.stdout.trim().is_empty() { &r.stderr } else { &r.stdout };
+    let out = if r.stdout.trim().is_empty() {
+        &r.stderr
+    } else {
+        &r.stdout
+    };
     out.lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
@@ -375,13 +391,17 @@ pub fn param_types(lang: Lang, source: &str, path: &str, name: &str) -> Option<V
         if !k.contains("parameter") || k.contains("type_parameter") {
             continue;
         }
-        let t = annotation.replace_all(syntax::text(p, source), "").to_string();
+        let t = annotation
+            .replace_all(syntax::text(p, source), "")
+            .to_string();
         let t = t.split('=').next().unwrap_or("").trim().to_string();
         let ty = match t.split_once(':') {
             Some((_, ty)) if lang != Lang::Cpp => ty.trim().to_string(),
             _ => {
                 let words: Vec<&str> = t.split_whitespace().collect();
-                let mods = ["final", "ref", "in", "out", "params", "this", "readonly", "scoped", "const"];
+                let mods = [
+                    "final", "ref", "in", "out", "params", "this", "readonly", "scoped", "const",
+                ];
                 let kept: Vec<&str> = words[..words.len().saturating_sub(1)]
                     .iter()
                     .filter(|w| !mods.contains(w))
@@ -395,27 +415,14 @@ pub fn param_types(lang: Lang, source: &str, path: &str, name: &str) -> Option<V
     Some(out)
 }
 
-#[cfg(test)]
-mod param_tests {
-    use super::*;
-
-    #[test]
-    fn parameter_types() {
-        let java = "package shop;\npublic class Pricing {\n    public static int clamp(final int x, @Nonnull int lo, int hi) {\n        return x;\n    }\n}\n";
-        assert_eq!(param_types(Lang::Java, java, "Pricing.java", "Pricing.clamp").unwrap(), vec!["int", "int", "int"]);
-        let kt = "package shop\n\nfun clamp(x: Int, lo: Int, hi: Long = 3): Int {\n    return x\n}\n";
-        assert_eq!(param_types(Lang::Kotlin, kt, "Pricing.kt", "clamp").unwrap(), vec!["Int", "Int", "Long"]);
-        let cs = "namespace Shop {\n  public static class Pricing {\n    public static long Clamp(long x, long lo, int[] hi) { return x; }\n  }\n}\n";
-        assert_eq!(param_types(Lang::CSharp, cs, "Pricing.cs", "Pricing.Clamp").unwrap(), vec!["long", "long", "int[]"]);
-        let sc = "object Pricing {\n  def clamp(x: Int, lo: Int, hi: Int): Int = x\n}\n";
-        assert_eq!(param_types(Lang::Scala, sc, "Pricing.scala", "Pricing.clamp").unwrap(), vec!["Int", "Int", "Int"]);
-    }
-}
-
 /// Rewrite each annotation `head` matches (`@Property`, `[Property`) and its
 /// optional parenthesised arguments, balanced, with `build(name, args)`:
 /// `args` are its top-level comma-separated arguments.
-pub fn rewrite_annotations(text: &str, head: &regex::Regex, build: impl Fn(&str, &[String]) -> String) -> String {
+pub fn rewrite_annotations(
+    text: &str,
+    head: &regex::Regex,
+    build: impl Fn(&str, &[String]) -> String,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for m in head.find_iter(text) {
@@ -482,7 +489,10 @@ pub fn split_top(s: &str) -> Vec<String> {
         cur.push(ch);
     }
     out.push(cur);
-    out.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()
+    out.into_iter()
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .collect()
 }
 
 /// For `qedseal doctor`: the tools a built-in adapter needs that do not run
@@ -507,5 +517,36 @@ pub fn missing_toolchain(lang: Lang, root: &Path, adapter_config: &Value) -> Opt
             missing.push("goimports (only for T5 models)");
         }
     }
-    (!missing.is_empty()).then(|| format!("not found: {}. {}", missing.join(", "), tc.install_hint()))
+    (!missing.is_empty())
+        .then(|| format!("not found: {}. {}", missing.join(", "), tc.install_hint()))
+}
+
+#[cfg(test)]
+mod param_tests {
+    use super::*;
+
+    #[test]
+    fn parameter_types() {
+        let java = "package shop;\npublic class Pricing {\n    public static int clamp(final int x, @Nonnull int lo, int hi) {\n        return x;\n    }\n}\n";
+        assert_eq!(
+            param_types(Lang::Java, java, "Pricing.java", "Pricing.clamp").unwrap(),
+            vec!["int", "int", "int"]
+        );
+        let kt =
+            "package shop\n\nfun clamp(x: Int, lo: Int, hi: Long = 3): Int {\n    return x\n}\n";
+        assert_eq!(
+            param_types(Lang::Kotlin, kt, "Pricing.kt", "clamp").unwrap(),
+            vec!["Int", "Int", "Long"]
+        );
+        let cs = "namespace Shop {\n  public static class Pricing {\n    public static long Clamp(long x, long lo, int[] hi) { return x; }\n  }\n}\n";
+        assert_eq!(
+            param_types(Lang::CSharp, cs, "Pricing.cs", "Pricing.Clamp").unwrap(),
+            vec!["long", "long", "int[]"]
+        );
+        let sc = "object Pricing {\n  def clamp(x: Int, lo: Int, hi: Int): Int = x\n}\n";
+        assert_eq!(
+            param_types(Lang::Scala, sc, "Pricing.scala", "Pricing.clamp").unwrap(),
+            vec!["Int", "Int", "Int"]
+        );
+    }
 }

@@ -145,7 +145,102 @@ jobs:
       - run: cargo test --locked
         env:
           QEDSEAL_REQUIRE_DAFNY: "1"
+          # The language fixtures run in the languages job, one toolchain each.
+          QEDSEAL_SKIP_NATIVE: "1"
       - run: cargo package --locked --list -p qedseal > /dev/null
+
+  # Each built-in language adapter end to end on its fixture, with the
+  # language's toolchain installed and required (QEDSEAL_REQUIRE_NATIVE).
+  languages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { lang: go, tests: "go_ a_missing_toolchain", dafny: true }
+          - { lang: rust, tests: "rust_", dafny: true }
+          - { lang: java, tests: "java_", dafny: true }
+          - { lang: kotlin, tests: "kotlin_", dafny: true }
+          - { lang: csharp, tests: "csharp_", dafny: true }
+          - { lang: php, tests: "php_", dafny: false }
+          - { lang: ruby, tests: "ruby_", dafny: false }
+          - { lang: c, tests: "c_fixture", dafny: false }
+          - { lang: cpp, tests: "cpp_", dafny: false }
+          - { lang: scala, tests: "scala_", dafny: true }
+          - { lang: swift, tests: "swift_", dafny: false }
+          - { lang: dart, tests: "dart_", dafny: false }
+          - { lang: elixir, tests: "elixir_", dafny: false }
+    name: language (${{ matrix.lang }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+        with:
+          key: languages
+      - name: git identity for test repositories
+        run: |
+          git config --global user.name "qedseal-ci"
+          git config --global user.email "qedseal-ci@users.noreply.github.com"
+      - name: Dafny (T5)
+        if: matrix.dafny
+        run: bash scripts/action/install-dafny.sh
+      - if: matrix.lang == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - if: matrix.lang == 'go'
+        run: |
+          go install golang.org/x/tools/cmd/goimports@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - if: matrix.lang == 'rust'
+        name: Kani (T4)
+        run: |
+          cargo install --locked kani-verifier
+          cargo kani setup
+      - if: contains(fromJSON('["java", "kotlin", "scala"]'), matrix.lang)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - if: matrix.lang == 'kotlin'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: current
+      - if: matrix.lang == 'scala'
+        uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - if: matrix.lang == 'csharp'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+      - if: matrix.lang == 'php'
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.3"
+          tools: composer
+      - if: matrix.lang == 'ruby'
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+      - if: matrix.lang == 'c'
+        name: CBMC (T4)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cbmc
+      - if: matrix.lang == 'swift'
+        uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+      - if: matrix.lang == 'dart'
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+      - if: matrix.lang == 'elixir'
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: "28"
+          elixir-version: "1.19"
+      - name: End to end
+        run: cargo test --locked --test native_e2e -- ${{ matrix.tests }}
+        env:
+          QEDSEAL_REQUIRE_NATIVE: ${{ matrix.lang }}
+          QEDSEAL_REQUIRE_DAFNY: ${{ matrix.dafny && '1' || '' }}
 
   # The core must at least build on Windows; its end-to-end tests are unix-only.
   windows-build:

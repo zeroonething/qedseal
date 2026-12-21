@@ -23,15 +23,16 @@ TypeScript and Python to Go, Rust, Java, C# and Swift.
 
 ```text
 $ qedseal run
-T5/S3  accepted        Clamp (pricing/clamp.go:5-13)
-    T0 build         accepted   `go build ./...` passed
-    T0 vet           accepted   `go vet ./...` passed
-    T1 tests         accepted   `go test -count=1 ./...` passed
-    T2 properties    accepted   3 approved properties of Clamp passed (seed 42, 200 runs each)
-    T2 mutation      accepted   mutation score 83.33% for pricing/clamp.go:5-13 (5 of 6 viable mutants killed)
-    T3 differential  accepted   Clamp matched the proven model on 200 generated inputs (seed 42)
-    T5 dafny         accepted   Dafny proved the model: 1 verified, 0 errors
-verdict: accepted
+T5/S3  accepted        Clamp (pricing/clamp.go:5-10)
+    T0 build       accepted        `go build ./...` passed
+    T0 vet         accepted        `go vet ./...` passed
+    T0 lint        skipped         no linter configured (.golangci.yml or staticcheck.conf)
+    T1 tests       accepted        `go test -count=1 ./...` passed
+    T2 properties  accepted        3 approved properties of Clamp passed (seed 42, 200 runs each)
+    T2 mutation    accepted        mutation score 85.71% for pricing/clamp.go:5-10 (6 of 7 viable mutants killed) meets the threshold of 80%
+    T3 differential accepted        Clamp matched the proven model on 200 generated inputs (seed 42)
+    T5 dafny       accepted        Dafny proved the model: 1 verified, 0 errors
+verdict: accepted (every claim reached at least T5: a Dafny model is proven against the contract)
 ```
 
 ## Contents

@@ -68,7 +68,12 @@ pub fn pin_properties(spec: &str, seed: u64, runs: u32) -> String {
         let mut out = vec![format!("seed = \"{seed}\""), format!("tries = {runs}")];
         out.extend(
             args.iter()
-                .filter(|a| !matches!(a.split('=').next().unwrap_or("").trim(), "seed" | "tries" | "afterFailure"))
+                .filter(|a| {
+                    !matches!(
+                        a.split('=').next().unwrap_or("").trim(),
+                        "seed" | "tries" | "afterFailure"
+                    )
+                })
                 .cloned(),
         );
         format!("@Property({})", out.join(", "))
@@ -80,8 +85,16 @@ impl Jvm {
         match (build_of(root), filter) {
             (Build::Maven, None) => maven(&["test"]),
             (Build::Maven, Some((class, methods))) => {
-                let sel = if methods.is_empty() { class.to_string() } else { format!("{class}#{}", methods.join("+")) };
-                maven(&["test", &format!("-Dtest={sel}"), "-Dsurefire.failIfNoSpecifiedTests=false"])
+                let sel = if methods.is_empty() {
+                    class.to_string()
+                } else {
+                    format!("{class}#{}", methods.join("+"))
+                };
+                maven(&[
+                    "test",
+                    &format!("-Dtest={sel}"),
+                    "-Dsurefire.failIfNoSpecifiedTests=false",
+                ])
             }
             (Build::Gradle(g), None) => gradle(&g, &["test"]),
             (Build::Gradle(g), Some((class, methods))) => {
@@ -107,12 +120,26 @@ impl Toolchain for Jvm {
     }
 
     fn detect(&self, root: &Path) -> (bool, Vec<String>, Value) {
-        let found: Vec<String> = ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
-            .iter()
-            .filter(|f| root.join(f).exists())
-            .map(|f| format!("{f} found"))
-            .collect();
-        (!found.is_empty(), if found.is_empty() { vec!["no pom.xml or build.gradle".into()] } else { found }, json!({}))
+        let found: Vec<String> = [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts",
+        ]
+        .iter()
+        .filter(|f| root.join(f).exists())
+        .map(|f| format!("{f} found"))
+        .collect();
+        (
+            !found.is_empty(),
+            if found.is_empty() {
+                vec!["no pom.xml or build.gradle".into()]
+            } else {
+                found
+            },
+            json!({}),
+        )
     }
 
     fn version_commands(&self, cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
@@ -141,7 +168,12 @@ impl Toolchain for Jvm {
         let text = build_text(&cx.root);
         let mut linted = false;
         for (marker, id, maven_goal, gradle_task) in [
-            ("checkstyle", "checkstyle", "checkstyle:check", "checkstyleMain"),
+            (
+                "checkstyle",
+                "checkstyle",
+                "checkstyle:check",
+                "checkstyleMain",
+            ),
             ("spotbugs", "spotbugs", "spotbugs:check", "spotbugsMain"),
             ("detekt", "detekt", "detekt:check", "detekt"),
             ("ktlint", "ktlint", "ktlint:check", "ktlintCheck"),
@@ -156,13 +188,20 @@ impl Toolchain for Jvm {
             }
         }
         if !linted {
-            out.push(step(Tier::T0, "lint", Verdict::Skipped, "no linter configured (Checkstyle, SpotBugs, detekt or ktlint)"));
+            out.push(step(
+                Tier::T0,
+                "lint",
+                Verdict::Skipped,
+                "no linter configured (Checkstyle, SpotBugs, detekt or ktlint)",
+            ));
         }
         out
     }
 
     fn test_command(&self, cx: &Cx) -> Run {
-        cx.cfg_argv("testCommand").map(Run::argv).unwrap_or_else(|| self.test_run(&cx.root, None))
+        cx.cfg_argv("testCommand")
+            .map(Run::argv)
+            .unwrap_or_else(|| self.test_run(&cx.root, None))
     }
 
     fn tests_cover_spec(&self) -> bool {
@@ -179,19 +218,38 @@ impl Toolchain for Jvm {
             || output.contains("compileTestJava FAILED")
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
         let short = short_name(&function.name);
         let method = Regex::new(r"(?:\bvoid|\bboolean|\bfun)\s+`?(\w+)`?\s*\(").expect("regex");
         let methods: Vec<String> = spec
             .properties_of(short)
-            .flat_map(|b| method.captures_iter(&b.text).map(|c| c[1].to_string()).collect::<Vec<_>>())
+            .flat_map(|b| {
+                method
+                    .captures_iter(&b.text)
+                    .map(|c| c[1].to_string())
+                    .collect::<Vec<_>>()
+            })
             .collect();
         if methods.is_empty() {
-            return Err(format!("the properties of {} in {spec_file} declare no @Property method", function.name));
+            return Err(format!(
+                "the properties of {} in {spec_file} declare no @Property method",
+                function.name
+            ));
         }
         let path = ws.join(spec_file);
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        std::fs::write(&path, pin_properties(&text, cx.settings.seed, super::runs_for(cx, spec))).map_err(|e| e.to_string())?;
+        std::fs::write(
+            &path,
+            pin_properties(&text, cx.settings.seed, super::runs_for(cx, spec)),
+        )
+        .map_err(|e| e.to_string())?;
         let stem = spec_file.rsplit('/').next().unwrap_or(spec_file);
         let class = stem.rsplit_once('.').map(|(s, _)| s).unwrap_or(stem);
         let fqn = match package_of(&text) {
@@ -201,7 +259,14 @@ impl Toolchain for Jvm {
         Ok(self.test_run(ws, Some((&fqn, &methods))))
     }
 
-    fn differential(&self, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Option<Result<HarnessRun, String>> {
+    fn differential(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        f: &FunctionRef,
+        t5: &T5,
+        model: &Model,
+    ) -> Option<Result<HarnessRun, String>> {
         Some(differential(self, cx, ws, f, t5, model))
     }
 
@@ -225,33 +290,58 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 
 fn java_literal(a: &Arg, ty: &str) -> Result<String, String> {
     let t = ty.trim();
-    let list = |v: &[i64], suffix: &str| v.iter().map(|n| format!("{n}{suffix}")).collect::<Vec<_>>().join(", ");
+    let list = |v: &[i64], suffix: &str| {
+        v.iter()
+            .map(|n| format!("{n}{suffix}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     Ok(match (a, t) {
         (Arg::Int(n), "long" | "Long") => format!("{n}L"),
-        (Arg::Int(n), "BigInteger" | "java.math.BigInteger") => format!("java.math.BigInteger.valueOf({n}L)"),
-        (Arg::Int(n), "int" | "Integer" | "short" | "Short" | "byte" | "Byte") => format!("({t}) {n}"),
+        (Arg::Int(n), "BigInteger" | "java.math.BigInteger") => {
+            format!("java.math.BigInteger.valueOf({n}L)")
+        }
+        (Arg::Int(n), "int" | "Integer" | "short" | "Short" | "byte" | "Byte") => {
+            format!("({t}) {n}")
+        }
         (Arg::Bool(b), "boolean" | "Boolean") => b.to_string(),
         (Arg::Seq(v), "int[]") => format!("new int[]{{{}}}", list(v, "")),
         (Arg::Seq(v), "long[]") => format!("new long[]{{{}}}", list(v, "L")),
-        (Arg::Seq(v), "List<Integer>" | "java.util.List<Integer>") => format!("java.util.List.of({})", list(v, "")),
-        (Arg::Seq(v), "List<Long>" | "java.util.List<Long>") => format!("java.util.List.of({})", list(v, "L")),
+        (Arg::Seq(v), "List<Integer>" | "java.util.List<Integer>") => {
+            format!("java.util.List.of({})", list(v, ""))
+        }
+        (Arg::Seq(v), "List<Long>" | "java.util.List<Long>") => {
+            format!("java.util.List.of({})", list(v, "L"))
+        }
         _ => return Err(format!("QEDseal cannot pass a {} as a Java `{t}`", kind(a))),
     })
 }
 
 fn kotlin_literal(a: &Arg, ty: &str) -> Result<String, String> {
     let t = ty.trim();
-    let list = |v: &[i64], suffix: &str| v.iter().map(|n| format!("{n}{suffix}")).collect::<Vec<_>>().join(", ");
+    let list = |v: &[i64], suffix: &str| {
+        v.iter()
+            .map(|n| format!("{n}{suffix}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     Ok(match (a, t) {
         (Arg::Int(n), "Long") => format!("{n}L"),
         (Arg::Int(n), "Int") => format!("{n}"),
-        (Arg::Int(n), "BigInteger" | "java.math.BigInteger") => format!("java.math.BigInteger.valueOf({n}L)"),
+        (Arg::Int(n), "BigInteger" | "java.math.BigInteger") => {
+            format!("java.math.BigInteger.valueOf({n}L)")
+        }
         (Arg::Bool(b), "Boolean") => b.to_string(),
         (Arg::Seq(v), "IntArray") => format!("intArrayOf({})", list(v, "")),
         (Arg::Seq(v), "LongArray") => format!("longArrayOf({})", list(v, "L")),
         (Arg::Seq(v), "List<Int>") => format!("listOf({})", list(v, "")),
         (Arg::Seq(v), "List<Long>") => format!("listOf({})", list(v, "L")),
-        _ => return Err(format!("QEDseal cannot pass a {} as a Kotlin `{t}`", kind(a))),
+        _ => {
+            return Err(format!(
+                "QEDseal cannot pass a {} as a Kotlin `{t}`",
+                kind(a)
+            ));
+        }
     })
 }
 
@@ -270,7 +360,9 @@ pub fn model_java_literal(a: &Arg) -> String {
         Arg::Bool(b) => b.to_string(),
         Arg::Seq(v) => format!(
             "dafny.DafnySequence.of(dafny.TypeDescriptor.BIG_INTEGER{})",
-            v.iter().map(|n| format!(", java.math.BigInteger.valueOf({n}L)")).collect::<String>()
+            v.iter()
+                .map(|n| format!(", java.math.BigInteger.valueOf({n}L)"))
+                .collect::<String>()
         ),
     }
 }
@@ -278,24 +370,39 @@ pub fn model_java_literal(a: &Arg) -> String {
 /// The class a Java or Kotlin function is called through, and its parameter types.
 fn target(lang: Lang, ws: &Path, f: &FunctionRef) -> Result<(String, Vec<String>), String> {
     let source = std::fs::read_to_string(ws.join(&f.file)).map_err(|e| e.to_string())?;
-    let pkg = package_of(&source).map(|p| format!("{p}.")).unwrap_or_default();
+    let pkg = package_of(&source)
+        .map(|p| format!("{p}."))
+        .unwrap_or_default();
     let types = super::param_types(lang, &source, &f.file, &f.name)
         .ok_or_else(|| format!("could not find {} in {}", f.name, f.file))?;
     Ok((format!("{pkg}{}", f.name), types))
 }
 
-fn differential(tc: &Jvm, cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Result<HarnessRun, String> {
+fn differential(
+    tc: &Jvm,
+    cx: &Cx,
+    ws: &Path,
+    f: &FunctionRef,
+    t5: &T5,
+    model: &Model,
+) -> Result<HarnessRun, String> {
     let lang = tc.lang;
     if lang == Lang::Java && !f.name.contains('.') {
         return Err("a Java function lives in a class".into());
     }
     let (call, types) = target(lang, ws, f)?;
     if types.len() != t5.args.len() {
-        return Err(format!("{} takes {} parameters but the t5 marker gives {} argument types", f.name, types.len(), t5.args.len()));
+        return Err(format!(
+            "{} takes {} parameters but the t5 marker gives {} argument types",
+            f.name,
+            types.len(),
+            t5.args.len()
+        ));
     }
     let test_java = ws.join("src/test/java");
     for dir in ["_System", "dafny"] {
-        copy_tree(&model.path.join(dir), &test_java.join(dir)).map_err(|e| format!("could not place the Dafny runtime: {e}"))?;
+        copy_tree(&model.path.join(dir), &test_java.join(dir))
+            .map_err(|e| format!("could not place the Dafny runtime: {e}"))?;
     }
     let all = cases(&t5.args, cx.settings.seed, runs_for_t5(cx));
     let out_file = ws.join(".qedseal-differential.txt");
@@ -354,8 +461,14 @@ mod tests {
     fn properties_are_pinned() {
         let src = "@Property(tries = 10, shrinking = ShrinkingMode.OFF)\nboolean a(@ForAll int x) { return true; }\n@Property\nboolean b() { return true; }\nimport net.jqwik.api.Property;";
         let out = pin_properties(src, 7, 300);
-        assert!(out.contains("@Property(seed = \"7\", tries = 300, shrinking = ShrinkingMode.OFF)"), "{out}");
-        assert!(out.contains("@Property(seed = \"7\", tries = 300)\nboolean b"), "{out}");
+        assert!(
+            out.contains("@Property(seed = \"7\", tries = 300, shrinking = ShrinkingMode.OFF)"),
+            "{out}"
+        );
+        assert!(
+            out.contains("@Property(seed = \"7\", tries = 300)\nboolean b"),
+            "{out}"
+        );
         assert!(out.contains("import net.jqwik.api.Property;"), "{out}");
     }
 }

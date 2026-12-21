@@ -124,13 +124,23 @@ pub fn canonical(v: &str) -> String {
 }
 
 fn render(args: &[Arg]) -> String {
-    args.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")
+    args.iter()
+        .map(|a| a.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Judge a harness run. Lines `QEDSEAL\t<i>\tOK\t<shipped>\t<model>` compare
 /// results; `QEDSEAL\t<i>\tEXC\t<message>` is an exception from the shipped
 /// function; `QEDSEAL\t<i>\tSKIP` a case outside the model's precondition.
-pub fn judge(function: &str, model_file: &str, h: &HarnessRun, r: &ExecResult, seed: u64, timeout_ms: u64) -> StepResult {
+pub fn judge(
+    function: &str,
+    model_file: &str,
+    h: &HarnessRun,
+    r: &ExecResult,
+    seed: u64,
+    timeout_ms: u64,
+) -> StepResult {
     let mut checked = 0usize;
     let mut skipped = 0usize;
     let s = |verdict: Verdict, summary: String| {
@@ -175,7 +185,8 @@ pub fn judge(function: &str, model_file: &str, h: &HarnessRun, r: &ExecResult, s
                             want.trim()
                         ),
                     );
-                    st.details.insert("counterexample".into(), json!(render(args)));
+                    st.details
+                        .insert("counterexample".into(), json!(render(args)));
                     st.details.insert("shipped".into(), json!(got.trim()));
                     st.details.insert("modelResult".into(), json!(want.trim()));
                     return st;
@@ -192,7 +203,8 @@ pub fn judge(function: &str, model_file: &str, h: &HarnessRun, r: &ExecResult, s
                         msg.trim()
                     ),
                 );
-                st.details.insert("counterexample".into(), json!(render(args)));
+                st.details
+                    .insert("counterexample".into(), json!(render(args)));
                 return st;
             }
             Some("SKIP") => skipped += 1,
@@ -232,7 +244,8 @@ pub fn judge(function: &str, model_file: &str, h: &HarnessRun, r: &ExecResult, s
         ),
     );
     st.details.insert("numRuns".into(), json!(checked));
-    st.details.insert("outsidePrecondition".into(), json!(skipped));
+    st.details
+        .insert("outsidePrecondition".into(), json!(skipped));
     st
 }
 
@@ -242,7 +255,15 @@ mod tests {
 
     #[test]
     fn same_seed_same_cases() {
-        let t = [ArgType::Int(-5, 5), ArgType::Bool, ArgType::SeqInt { lo: 0, hi: 3, max_len: 3 }];
+        let t = [
+            ArgType::Int(-5, 5),
+            ArgType::Bool,
+            ArgType::SeqInt {
+                lo: 0,
+                hi: 3,
+                max_len: 3,
+            },
+        ];
         let a = cases(&t, 7, 50);
         assert_eq!(a, cases(&t, 7, 50));
         assert_ne!(a, cases(&t, 8, 50));

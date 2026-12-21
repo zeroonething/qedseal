@@ -13,7 +13,12 @@ use std::path::Path;
 
 pub struct Go;
 
-const LINT_CONFIGS: &[&str] = &[".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"];
+const LINT_CONFIGS: &[&str] = &[
+    ".golangci.yml",
+    ".golangci.yaml",
+    ".golangci.toml",
+    ".golangci.json",
+];
 
 /// `./pkg/x` for a repo-relative file `pkg/x/y.go`.
 fn package_dir(file: &str) -> String {
@@ -27,7 +32,11 @@ fn package_dir(file: &str) -> String {
 pub fn test_names<'a>(spec: &'a NativeSpec, function: &'a str) -> Vec<String> {
     let re = Regex::new(r"func\s+(Test\w+)\s*\(").expect("regex");
     spec.properties_of(function)
-        .flat_map(|b| re.captures_iter(&b.text).map(|c| c[1].to_string()).collect::<Vec<_>>())
+        .flat_map(|b| {
+            re.captures_iter(&b.text)
+                .map(|c| c[1].to_string())
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
@@ -54,15 +63,39 @@ impl Toolchain for Go {
 
     fn t0(&self, cx: &Cx) -> Vec<StepResult> {
         let mut out = vec![
-            tool_step(cx, self, Tier::T0, "build", &Run::new(&["go", "build", "./..."])),
-            tool_step(cx, self, Tier::T0, "vet", &Run::new(&["go", "vet", "./..."])),
+            tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "build",
+                &Run::new(&["go", "build", "./..."]),
+            ),
+            tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "vet",
+                &Run::new(&["go", "vet", "./..."]),
+            ),
         ];
         if let Some(lint) = cx.cfg_argv("lintCommand") {
             out.push(tool_step(cx, self, Tier::T0, "lint", &Run::argv(lint)));
         } else if LINT_CONFIGS.iter().any(|c| cx.has(c)) {
-            out.push(tool_step(cx, self, Tier::T0, "lint", &Run::new(&["golangci-lint", "run", "./..."])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "lint",
+                &Run::new(&["golangci-lint", "run", "./..."]),
+            ));
         } else if cx.has("staticcheck.conf") {
-            out.push(tool_step(cx, self, Tier::T0, "lint", &Run::new(&["staticcheck", "./..."])));
+            out.push(tool_step(
+                cx,
+                self,
+                Tier::T0,
+                "lint",
+                &Run::new(&["staticcheck", "./..."]),
+            ));
         } else {
             out.push(super::step(
                 Tier::T0,
@@ -136,14 +169,22 @@ fn param_types(source: &str, path: &str, name: &str) -> Option<Vec<String>> {
         if out.is_some() || n.kind() != "function_declaration" {
             return;
         }
-        if n.child_by_field_name("name").map(|c| syntax::text(c, source)) != Some(name) {
+        if n.child_by_field_name("name")
+            .map(|c| syntax::text(c, source))
+            != Some(name)
+        {
             return;
         }
-        let Some(params) = n.child_by_field_name("parameters") else { return };
+        let Some(params) = n.child_by_field_name("parameters") else {
+            return;
+        };
         let mut types = Vec::new();
         let mut cursor = params.walk();
         for p in params.named_children(&mut cursor) {
-            let ty = p.child_by_field_name("type").map(|t| syntax::text(t, source).to_string()).unwrap_or_default();
+            let ty = p
+                .child_by_field_name("type")
+                .map(|t| syntax::text(t, source).to_string())
+                .unwrap_or_default();
             let mut c2 = p.walk();
             let names = p.children_by_field_name("name", &mut c2).count().max(1);
             types.extend(std::iter::repeat_n(ty, names));
@@ -159,7 +200,10 @@ fn go_literal(a: &Arg, ty: &str) -> String {
         Arg::Bool(b) => b.to_string(),
         Arg::Seq(v) => format!(
             "{ty}{{{}}}",
-            v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+            v.iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
@@ -170,7 +214,10 @@ fn model_literal(a: &Arg) -> String {
         Arg::Bool(b) => b.to_string(),
         Arg::Seq(v) => format!(
             "_dafny.SeqOf({})",
-            v.iter().map(|n| format!("_dafny.IntOfInt64({n})")).collect::<Vec<_>>().join(", ")
+            v.iter()
+                .map(|n| format!("_dafny.IntOfInt64({n})"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
@@ -198,14 +245,25 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> Result<HarnessRun, String> {
+fn differential(
+    cx: &Cx,
+    ws: &Path,
+    f: &FunctionRef,
+    t5: &T5,
+    model: &Model,
+) -> Result<HarnessRun, String> {
     if f.name.contains('.') {
         return Err("T5 in Go covers top-level functions, not methods".into());
     }
-    let gomod = std::fs::read_to_string(ws.join("go.mod")).map_err(|e| format!("could not read go.mod: {e}"))?;
+    let gomod = std::fs::read_to_string(ws.join("go.mod"))
+        .map_err(|e| format!("could not read go.mod: {e}"))?;
     let module = gomod
         .lines()
-        .find_map(|l| l.trim().strip_prefix("module ").map(|m| m.trim().trim_matches('"').to_string()))
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("module ")
+                .map(|m| m.trim().trim_matches('"').to_string())
+        })
         .ok_or("go.mod declares no module")?;
     let src = &model.path;
     let model_go = std::fs::read_to_string(src.join("model.go"))
@@ -225,14 +283,20 @@ fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> 
             .map_err(|e| format!("could not place the Dafny runtime: {e}"))?;
     }
     std::fs::create_dir_all(dest.join(&model_pkg)).map_err(|e| e.to_string())?;
-    std::fs::write(dest.join(&model_pkg).join("model.go"), rewrite(&model_go)).map_err(|e| e.to_string())?;
+    std::fs::write(dest.join(&model_pkg).join("model.go"), rewrite(&model_go))
+        .map_err(|e| e.to_string())?;
 
     let source = std::fs::read_to_string(ws.join(&f.file)).map_err(|e| e.to_string())?;
     let package = source
         .lines()
-        .find_map(|l| l.trim().strip_prefix("package ").map(|p| p.trim().to_string()))
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("package ")
+                .map(|p| p.trim().to_string())
+        })
         .ok_or("the source file declares no package")?;
-    let types = param_types(&source, &f.file, &f.name).ok_or_else(|| format!("could not find func {} in {}", f.name, f.file))?;
+    let types = param_types(&source, &f.file, &f.name)
+        .ok_or_else(|| format!("could not find func {} in {}", f.name, f.file))?;
     if types.len() != t5.args.len() {
         return Err(format!(
             "{} takes {} parameters but the t5 marker gives {} argument types",
@@ -243,19 +307,28 @@ fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> 
     }
     for (ty, a) in types.iter().zip(&t5.args) {
         if matches!(a, ArgType::SeqInt { .. }) && !ty.starts_with("[]") {
-            return Err(format!("a seq argument needs a slice parameter, found `{ty}`"));
+            return Err(format!(
+                "a seq argument needs a slice parameter, found `{ty}`"
+            ));
         }
     }
     let all = cases(&t5.args, cx.settings.seed, runs_for_t5(cx));
     let mfn = capitalize(&model.name);
     let mut body = String::new();
     for (i, c) in all.iter().enumerate() {
-        let decls: Vec<String> = c.iter().zip(&types).enumerate().map(|(j, (a, ty))| format!("a{j} := {}", go_literal(a, ty))).collect();
+        let decls: Vec<String> = c
+            .iter()
+            .zip(&types)
+            .enumerate()
+            .map(|(j, (a, ty))| format!("a{j} := {}", go_literal(a, ty)))
+            .collect();
         let uses: Vec<String> = (0..c.len()).map(|j| format!("_ = a{j}")).collect();
         let shipped: Vec<String> = (0..c.len()).map(|j| format!("a{j}")).collect();
         let modeled: Vec<String> = c.iter().map(model_literal).collect();
         let guard = match &t5.requires {
-            Some(r) => format!("if !({r}) {{ fmt.Printf(\"QEDSEAL\\t%d\\tSKIP\\n\", {i}); return }}\n\t\t"),
+            Some(r) => {
+                format!("if !({r}) {{ fmt.Printf(\"QEDSEAL\\t%d\\tSKIP\\n\", {i}); return }}\n\t\t")
+            }
             None => String::new(),
         };
         body.push_str(&format!(
@@ -271,9 +344,18 @@ fn differential(cx: &Cx, ws: &Path, f: &FunctionRef, t5: &T5, model: &Model) -> 
         "package {package}\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n\n\t_dafny \"{base}/dafny\"\n\tqedm \"{base}/{model_pkg}\"\n)\n\nvar _ = _dafny.IntOfInt64\n\nfunc TestQedsealDifferential(t *testing.T) {{\n{body}}}\n"
     );
     let dir = package_dir(&f.file);
-    std::fs::write(ws.join(&dir).join("qedseal_differential_test.go"), harness).map_err(|e| e.to_string())?;
+    std::fs::write(ws.join(&dir).join("qedseal_differential_test.go"), harness)
+        .map_err(|e| e.to_string())?;
     Ok(HarnessRun {
-        run: Run::argv(sv(&["go", "test", "-count=1", "-run", "^TestQedsealDifferential$", "-v", &dir])),
+        run: Run::argv(sv(&[
+            "go",
+            "test",
+            "-count=1",
+            "-run",
+            "^TestQedsealDifferential$",
+            "-v",
+            &dir,
+        ])),
         cases: all,
         output: None,
     })

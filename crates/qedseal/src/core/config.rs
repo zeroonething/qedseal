@@ -1,8 +1,8 @@
 //! `qedseal.config.json`: language-neutral settings plus an opaque block the
 //! adapter owns.
 
-use super::syntax::Lang;
 use super::errors::{ErrorKind, QedError, QedResult};
+use super::syntax::Lang;
 use super::types::RunSettings;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -190,15 +190,23 @@ impl QedConfig {
         let install: &[&str] = match lang {
             Lang::Go => &["go", "mod", "download"],
             Lang::Rust => &["cargo", "fetch"],
-            Lang::Java | Lang::Kotlin if has("pom.xml") => &["mvn", "-q", "-B", "dependency:resolve"],
-            Lang::Java | Lang::Kotlin if has("gradlew") => &["./gradlew", "--quiet", "dependencies"],
+            Lang::Java | Lang::Kotlin if has("pom.xml") => {
+                &["mvn", "-q", "-B", "dependency:resolve"]
+            }
+            Lang::Java | Lang::Kotlin if has("gradlew") => {
+                &["./gradlew", "--quiet", "dependencies"]
+            }
             Lang::Java | Lang::Kotlin => &["gradle", "--quiet", "dependencies"],
             Lang::Scala => &["sbt", "-batch", "update"],
             Lang::CSharp => &["dotnet", "restore"],
             Lang::Php => &["composer", "install", "--no-interaction"],
             Lang::Ruby => &["bundle", "install"],
             Lang::Swift => &["swift", "package", "resolve"],
-            Lang::Dart if has("pubspec.yaml") && std::fs::read_to_string(root.join("pubspec.yaml")).is_ok_and(|t| t.contains("flutter:")) => {
+            Lang::Dart
+                if has("pubspec.yaml")
+                    && std::fs::read_to_string(root.join("pubspec.yaml"))
+                        .is_ok_and(|t| t.contains("flutter:")) =>
+            {
                 &["flutter", "pub", "get"]
             }
             Lang::Dart => &["dart", "pub", "get"],
@@ -251,11 +259,22 @@ impl QedConfig {
         if has("build.sbt") {
             return Some(Lang::Scala);
         }
-        if has("pom.xml") || has("build.gradle") || has("build.gradle.kts") || has("settings.gradle") || has("settings.gradle.kts") {
+        if has("pom.xml")
+            || has("build.gradle")
+            || has("build.gradle.kts")
+            || has("settings.gradle")
+            || has("settings.gradle.kts")
+        {
             let kotlin = tree_has("src/main/kotlin")
-                || std::fs::read_to_string(root.join("build.gradle.kts")).is_ok_and(|t| t.contains("kotlin("))
-                || std::fs::read_to_string(root.join("pom.xml")).is_ok_and(|t| t.contains("kotlin-maven-plugin"));
-            return Some(if kotlin && !tree_has("src/main/java") { Lang::Kotlin } else { Lang::Java });
+                || std::fs::read_to_string(root.join("build.gradle.kts"))
+                    .is_ok_and(|t| t.contains("kotlin("))
+                || std::fs::read_to_string(root.join("pom.xml"))
+                    .is_ok_and(|t| t.contains("kotlin-maven-plugin"));
+            return Some(if kotlin && !tree_has("src/main/java") {
+                Lang::Kotlin
+            } else {
+                Lang::Java
+            });
         }
         if any_ext(&[".csproj", ".sln", ".slnx"]) || has("Directory.Build.props") {
             return Some(Lang::CSharp);
@@ -280,7 +299,9 @@ impl QedConfig {
                 std::fs::read_dir(root.join(d)).is_ok_and(|rd| {
                     rd.flatten().any(|e| {
                         let n = e.file_name().to_string_lossy().to_string();
-                        [".cpp", ".cc", ".cxx", ".hpp"].iter().any(|x| n.ends_with(x))
+                        [".cpp", ".cc", ".cxx", ".hpp"]
+                            .iter()
+                            .any(|x| n.ends_with(x))
                     })
                 })
             });

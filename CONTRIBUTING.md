@@ -31,6 +31,15 @@ The T5 tests need Dafny 4.11.0 on your `PATH` (see [docs/dafny.md](docs/dafny.md
 Without it they print a note and pass. CI sets `QEDSEAL_REQUIRE_DAFNY=1`, which
 makes a missing Dafny fail them.
 
+The built-in language adapters are tested end to end in
+`crates/qedseal/tests/native_e2e.rs`, one test per fixture in
+`fixtures/example-<language>`. Each needs that language's toolchain and is
+skipped with a note when it is missing, so install the ones you work on. CI
+runs one job per language with `QEDSEAL_REQUIRE_NATIVE=<language>`, which makes
+a missing toolchain fail, and the main job sets `QEDSEAL_SKIP_NATIVE=1`. These
+tests fetch dependencies the fixtures declare (Composer, Mix, pub, Maven,
+Gradle, NuGet, crates.io) the first time.
+
 Keep changes small and focused and add a test for any behaviour you change. Two
 rules matter more than the rest. A claim must never be stronger than what its
 tier proves, and nothing an agent can reach (MCP, the CLI without a terminal,
@@ -42,6 +51,13 @@ An adapter is any program that speaks the protocol in
 [docs/adapter-protocol.md](docs/adapter-protocol.md). It does not have to be
 written in Rust or live in this repository. Point `adapter.command` in
 `qedseal.config.json` at it and the core works unchanged.
+
+To add a language to the `qedseal` binary itself, add it to `Lang` in
+`crates/qedseal/src/core/syntax.rs` with its tree-sitter grammar, its spec and
+test paths in `spec/native.rs`, its weakening table in `weaken/native.rs`, and a
+`Toolchain` in `crates/qedseal/src/native/`. The mutation engine, the property
+runner and the protocol loop are shared. Add a fixture and a case in
+`native_e2e.rs`, and a matrix entry in CI's languages job.
 
 ## Pull requests
 

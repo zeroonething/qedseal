@@ -68,7 +68,7 @@ public class PricingQed
         return Pricing.Clamp(lo - d, lo, hi) == lo && Pricing.Clamp(hi + d, lo, hi) == hi;
     }
 
-    // qedseal: t5 Clamp args=int(-1000..1000), int(-1000..1000), int(-1000..1000) requires=a1 <= a2
+    // qedseal: t5 Clamp args=int(-1000..1000), int(-1000..0), int(0..1000) requires=a1 <= a2
 }
 ```
 

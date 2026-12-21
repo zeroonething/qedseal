@@ -2,10 +2,14 @@
 //! newline-delimited JSON requests on stdin, one response per line on stdout.
 
 use super::workspace::Workspace;
-use super::{Cx, Model, Toolchain, inputs, mutate, runs_for, seed_env, short_name, step, tool_versions};
+use super::{
+    Cx, Model, Toolchain, inputs, mutate, runs_for, seed_env, short_name, step, tool_versions,
+};
 use crate::core::exec::tool_verdict;
 use crate::core::syntax::Lang;
-use crate::core::types::{FunctionRef, RunCommand, RunSettings, SpecRef, StepResult, Tier, Verdict};
+use crate::core::types::{
+    FunctionRef, RunCommand, RunSettings, SpecRef, StepResult, Tier, Verdict,
+};
 use crate::spec::native::{NativeSpec, parse_native};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -92,16 +96,28 @@ fn handle(tc: &dyn Toolchain, method: &str, params: &Value) -> Result<Value, Fai
         }
         "toolVersions" => {
             let cx = cx_of(params)?;
-            serde_json::to_value(tool_versions(tc, &cx)).map_err(|e| ("internal", e.to_string(), None))
+            serde_json::to_value(tool_versions(tc, &cx))
+                .map_err(|e| ("internal", e.to_string(), None))
         }
         "t0" => steps(tc.t0(&cx_of(params)?)),
         "t1" => {
             let cx = cx_of(params)?;
-            steps(vec![super::tool_step(&cx, tc, Tier::T1, "tests", &tc.test_command(&cx))])
+            steps(vec![super::tool_step(
+                &cx,
+                tc,
+                Tier::T1,
+                "tests",
+                &tc.test_command(&cx),
+            )])
         }
         "t2" => {
             let cx = cx_of(params)?;
-            steps(t2(tc, &cx, &field(params, "function")?, &field(params, "spec")?))
+            steps(t2(
+                tc,
+                &cx,
+                &field(params, "function")?,
+                &field(params, "spec")?,
+            ))
         }
         "t4" => {
             let cx = cx_of(params)?;
@@ -109,11 +125,14 @@ fn handle(tc: &dyn Toolchain, method: &str, params: &Value) -> Result<Value, Fai
             let s: SpecRef = field(params, "spec")?;
             let (native, ws) = match prepare(&cx, tc, &s) {
                 Ok(p) => p,
-                Err(st) => return steps(vec![retier(st, Tier::T4, "t4")]),
+                Err(st) => return steps(vec![retier(*st, Tier::T4, "t4")]),
             };
             match tc.t4(&cx, ws.path(), &s.file, &native, &f) {
                 Some(v) => steps(v),
-                None => Err(usage(format!("unknown method t4 for the {} adapter", tc.lang().id()))),
+                None => Err(usage(format!(
+                    "unknown method t4 for the {} adapter",
+                    tc.lang().id()
+                ))),
             }
         }
         "differential" => {
@@ -122,8 +141,16 @@ fn handle(tc: &dyn Toolchain, method: &str, params: &Value) -> Result<Value, Fai
             let s: SpecRef = field(params, "spec")?;
             let m = params.get("model").cloned().unwrap_or(Value::Null);
             let model = Model {
-                file: m.get("file").and_then(Value::as_str).unwrap_or("").to_string(),
-                name: m.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                file: m
+                    .get("file")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                name: m
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
                 path: PathBuf::from(m.get("path").and_then(Value::as_str).unwrap_or("")),
             };
             steps(vec![differential(tc, &cx, &f, &s, &model)?])
@@ -140,14 +167,34 @@ fn retier(mut s: StepResult, tier: Tier, id: &str) -> StepResult {
 }
 
 /// Read the spec and copy the repository. Err is the step to report.
-fn prepare(cx: &Cx, tc: &dyn Toolchain, spec: &SpecRef) -> Result<(NativeSpec, Workspace), StepResult> {
+fn prepare(
+    cx: &Cx,
+    tc: &dyn Toolchain,
+    spec: &SpecRef,
+) -> Result<(NativeSpec, Workspace), Box<StepResult>> {
     let text = std::fs::read_to_string(cx.root.join(&spec.file)).map_err(|e| {
-        step(Tier::T2, "properties", Verdict::CouldNotTell, format!("could not read {}: {e}", spec.file))
+        Box::new(step(
+            Tier::T2,
+            "properties",
+            Verdict::CouldNotTell,
+            format!("could not read {}: {e}", spec.file),
+        ))
     })?;
-    let native = parse_native(tc.lang(), &spec.file, &text)
-        .map_err(|e| step(Tier::T2, "properties", Verdict::Refused, format!("the spec {} is invalid: {}", spec.file, e.message)))?;
+    let native = parse_native(tc.lang(), &spec.file, &text).map_err(|e| {
+        Box::new(step(
+            Tier::T2,
+            "properties",
+            Verdict::Refused,
+            format!("the spec {} is invalid: {}", spec.file, e.message),
+        ))
+    })?;
     let ws = Workspace::copy(&cx.root).map_err(|e| {
-        step(Tier::T2, "properties", Verdict::CouldNotTell, format!("could not copy the repository to a temporary workspace: {e}"))
+        Box::new(step(
+            Tier::T2,
+            "properties",
+            Verdict::CouldNotTell,
+            format!("could not copy the repository to a temporary workspace: {e}"),
+        ))
     })?;
     Ok((native, ws))
 }
@@ -155,7 +202,7 @@ fn prepare(cx: &Cx, tc: &dyn Toolchain, spec: &SpecRef) -> Result<(NativeSpec, W
 fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Vec<StepResult> {
     let (native, ws) = match prepare(cx, tc, spec) {
         Ok(p) => p,
-        Err(s) => return vec![s],
+        Err(s) => return vec![*s],
     };
     let short = short_name(&function.name);
     let n = native.properties_of(short).count();
@@ -164,7 +211,10 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
             Tier::T2,
             "properties",
             Verdict::Refused,
-            format!("{} has no `qedseal: property {short} \"...\"` marker", spec.file),
+            format!(
+                "{} has no `qedseal: property {short} \"...\"` marker",
+                spec.file
+            ),
         )];
     }
     let runs = runs_for(cx, &native);
@@ -182,7 +232,10 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
             function.name, cx.settings.seed
         ),
         Verdict::Refused => {
-            let names: Vec<String> = native.properties_of(short).map(|b| b.name.clone()).collect();
+            let names: Vec<String> = native
+                .properties_of(short)
+                .map(|b| b.name.clone())
+                .collect();
             match super::runner::describe(&format!("{}\n{}", r.stdout, r.stderr), &names) {
                 Some(d) => format!("{d} (seed {})", cx.settings.seed),
                 None => format!(
@@ -193,7 +246,10 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
                 ),
             }
         }
-        _ if r.timed_out => format!("the properties did not finish within {}s", cx.settings.step_timeout_ms / 1000),
+        _ if r.timed_out => format!(
+            "the properties did not finish within {}s",
+            cx.settings.step_timeout_ms / 1000
+        ),
         _ => format!(
             "the properties could not run: {}. {}",
             r.spawn_error.clone().unwrap_or_default(),
@@ -218,16 +274,27 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
             .saturating_sub(std::time::Duration::from_secs(15));
         mutate::run(cx, tc, ws.path(), function, &run, budget)
     } else {
-        step(Tier::T2, "mutation", Verdict::Skipped, "mutation testing did not run: the properties did not pass")
+        step(
+            Tier::T2,
+            "mutation",
+            Verdict::Skipped,
+            "mutation testing did not run: the properties did not pass",
+        )
     };
     tc.ws_finish(ws.path());
     vec![props, mutation]
 }
 
-fn differential(tc: &dyn Toolchain, cx: &Cx, f: &FunctionRef, s: &SpecRef, model: &Model) -> Result<StepResult, Failure> {
+fn differential(
+    tc: &dyn Toolchain,
+    cx: &Cx,
+    f: &FunctionRef,
+    s: &SpecRef,
+    model: &Model,
+) -> Result<StepResult, Failure> {
     let (native, ws) = match prepare(cx, tc, s) {
         Ok(p) => p,
-        Err(st) => return Ok(retier(st, Tier::T3, "differential")),
+        Err(st) => return Ok(retier(*st, Tier::T3, "differential")),
     };
     let short = short_name(&f.name);
     let Some(t5) = native.t5_of(short) else {
@@ -235,12 +302,18 @@ fn differential(tc: &dyn Toolchain, cx: &Cx, f: &FunctionRef, s: &SpecRef, model
             Tier::T3,
             "differential",
             Verdict::CouldNotTell,
-            format!("{} has no `qedseal: t5 {short} args=...` marker giving the argument types", s.file),
+            format!(
+                "{} has no `qedseal: t5 {short} args=...` marker giving the argument types",
+                s.file
+            ),
         ));
     };
     let t5 = t5.clone();
     match tc.differential(cx, ws.path(), f, &t5, model) {
-        None => Err(usage(format!("unknown method differential for the {} adapter", tc.lang().id()))),
+        None => Err(usage(format!(
+            "unknown method differential for the {} adapter",
+            tc.lang().id()
+        ))),
         Some(Err(why)) => Ok(step(Tier::T3, "differential", Verdict::CouldNotTell, why)),
         Some(Ok(h)) => {
             let mut r = h.run.exec(ws.path(), cx.timeout());
@@ -250,7 +323,14 @@ fn differential(tc: &dyn Toolchain, cx: &Cx, f: &FunctionRef, s: &SpecRef, model
             {
                 r.stdout = text;
             }
-            Ok(inputs::judge(&f.name, &model.file, &h, &r, cx.settings.seed, cx.settings.step_timeout_ms))
+            Ok(inputs::judge(
+                &f.name,
+                &model.file,
+                &h,
+                &r,
+                cx.settings.seed,
+                cx.settings.step_timeout_ms,
+            ))
         }
     }
 }

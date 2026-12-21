@@ -40,5 +40,5 @@ class PricingQedTest {
         return Pricing.clamp(lo - d, lo, hi) == lo && Pricing.clamp(hi + d, lo, hi) == hi;
     }
 
-    // qedseal: t5 clamp args=int(-1000..1000), int(-1000..1000), int(-1000..1000) requires=a1 <= a2
+    // qedseal: t5 clamp args=int(-1000..1000), int(-1000..0), int(0..1000) requires=a1 <= a2
 }

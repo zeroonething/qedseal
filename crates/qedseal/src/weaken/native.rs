@@ -3,7 +3,9 @@
 //! skipped, which assertions are strong or weak, and which comments or
 //! constructs suppress a linter or escape the type checker.
 
-use super::{Assertion, Facts, NumRuns, Occurrence, Property, TestCase, collapse, normalize, truncate};
+use super::{
+    Assertion, Facts, NumRuns, Occurrence, Property, TestCase, collapse, normalize, truncate,
+};
 use crate::core::errors::QedResult;
 use crate::core::syntax::{self, Lang, start_line, text, walk};
 use crate::spec::native::parse_native;
@@ -26,12 +28,23 @@ fn table(lang: Lang) -> Table {
                 r"\bt\.(Error|Errorf|Fatal|Fatalf|Fail|FailNow)\(",
                 r"\b(assert|require)\.(Equal|EqualValues|Exactly|ElementsMatch|Len|Contains|InDelta|ErrorIs|ErrorContains|EqualError|Panics|PanicsWithValue|Subset|JSONEq|Greater|Less|GreaterOrEqual|LessOrEqual)\(",
             ],
-            weak: &[r"\b(assert|require)\.(NotNil|True|False|NoError|NotEmpty|Error|NotPanics|NotZero)\("],
+            weak: &[
+                r"\b(assert|require)\.(NotNil|True|False|NoError|NotEmpty|Error|NotPanics|NotZero)\(",
+            ],
             suppress: &[r"//\s*nolint", r"//lint:ignore"],
-            escape: &[r"interface\{\}", r"\bunsafe\.Pointer\b", r"[\(,]\s*\w+\s+any\b", r"\[\]any\b"],
+            escape: &[
+                r"interface\{\}",
+                r"\bunsafe\.Pointer\b",
+                r"[\(,]\s*\w+\s+any\b",
+                r"\[\]any\b",
+            ],
         },
         Lang::Rust => Table {
-            strong: &[r"\b(prop_)?assert_(eq|ne)!", r"\bassert_matches!", r"\bshould_panic\(expected"],
+            strong: &[
+                r"\b(prop_)?assert_(eq|ne)!",
+                r"\bassert_matches!",
+                r"\bshould_panic\(expected",
+            ],
             weak: &[r"\b(prop_)?assert!\(", r"\bdebug_assert!\("],
             suppress: &[r"#!?\[allow\(", r"#!?\[expect\("],
             escape: &[r"\bunsafe\s*\{", r"\bunsafe\s+fn\b", r"\btransmute\b"],
@@ -48,8 +61,20 @@ fn table(lang: Lang) -> Table {
                 r"\.(isNotNull|isTrue|isFalse|isNotEmpty)\(\)",
                 r"\bshouldNotBe\s+null\b",
             ],
-            suppress: &[r"@SuppressWarnings\b", r"@Suppress\(", r"@file:Suppress", r"NOSONAR", r"ktlint-disable", r"detekt:disable"],
-            escape: &[r"!!", r"\bas\s+Any\b", r"\(\s*Object\s*\)", r"@UnsafeVariance"],
+            suppress: &[
+                r"@SuppressWarnings\b",
+                r"@Suppress\(",
+                r"@file:Suppress",
+                r"NOSONAR",
+                r"ktlint-disable",
+                r"detekt:disable",
+            ],
+            escape: &[
+                r"!!",
+                r"\bas\s+Any\b",
+                r"\(\s*Object\s*\)",
+                r"@UnsafeVariance",
+            ],
         },
         Lang::CSharp => Table {
             strong: &[
@@ -61,7 +86,11 @@ fn table(lang: Lang) -> Table {
                 r"\bAssert\.(True|False|NotNull|IsTrue|IsFalse|IsNotNull|NotEmpty|Pass)\b",
                 r"\.Should\(\)\.(NotBeNull|BeTrue|BeFalse|NotBeEmpty|NotThrow)\(",
             ],
-            suppress: &[r"#pragma\s+warning\s+disable", r"\[SuppressMessage", r"#nullable\s+disable"],
+            suppress: &[
+                r"#pragma\s+warning\s+disable",
+                r"\[SuppressMessage",
+                r"#nullable\s+disable",
+            ],
             escape: &[r"\bdynamic\b", r"\bunsafe\b"],
         },
         Lang::Php => Table {
@@ -70,8 +99,17 @@ fn table(lang: Lang) -> Table {
                 r"\bexpectException(Message)?\(",
                 r"->toBe\(|->toEqual\(|->toHaveCount\(",
             ],
-            weak: &[r"\bassert(True|False|NotNull|NotEmpty|IsInt|IsString|IsArray|IsBool)\(", r"->toBeTruthy\(|->not->toBeNull\("],
-            suppress: &[r"@phpstan-ignore", r"@psalm-suppress", r"phpcs:ignore", r"phpcs:disable", r"@codingStandardsIgnore"],
+            weak: &[
+                r"\bassert(True|False|NotNull|NotEmpty|IsInt|IsString|IsArray|IsBool)\(",
+                r"->toBeTruthy\(|->not->toBeNull\(",
+            ],
+            suppress: &[
+                r"@phpstan-ignore",
+                r"@psalm-suppress",
+                r"phpcs:ignore",
+                r"phpcs:disable",
+                r"@codingStandardsIgnore",
+            ],
             escape: &[r"\bmixed\b"],
         },
         Lang::Ruby => Table {
@@ -85,7 +123,11 @@ fn table(lang: Lang) -> Table {
                 r"\bassert\s*\(?\s*\w",
                 r"\b(assert_not_nil|refute_nil)\b",
             ],
-            suppress: &[r"rubocop:(disable|todo)", r"standard:disable", r"steep:ignore"],
+            suppress: &[
+                r"rubocop:(disable|todo)",
+                r"standard:disable",
+                r"steep:ignore",
+            ],
             escape: &[r"\bT\.(untyped|unsafe)\b", r"#\s*typed:\s*(false|ignore)"],
         },
         Lang::C | Lang::Cpp => Table {
@@ -95,9 +137,21 @@ fn table(lang: Lang) -> Table {
                 r"\bCHECK\s*\(.*(==|!=|<|>)",
                 r"\bqed_expect_eq\b",
             ],
-            weak: &[r"\b(EXPECT|ASSERT)_(TRUE|FALSE|NO_THROW|ANY_THROW)\b", r"\bassert\s*\(", r"\bREQUIRE\s*\(\s*\w+\s*\)"],
-            suppress: &[r"NOLINT", r"#pragma\s+(GCC|clang)\s+diagnostic\s+ignored", r"\[\[maybe_unused\]\]"],
-            escape: &[r"\breinterpret_cast\b", r"\bconst_cast\b", r"\(\s*void\s*\*\s*\)"],
+            weak: &[
+                r"\b(EXPECT|ASSERT)_(TRUE|FALSE|NO_THROW|ANY_THROW)\b",
+                r"\bassert\s*\(",
+                r"\bREQUIRE\s*\(\s*\w+\s*\)",
+            ],
+            suppress: &[
+                r"NOLINT",
+                r"#pragma\s+(GCC|clang)\s+diagnostic\s+ignored",
+                r"\[\[maybe_unused\]\]",
+            ],
+            escape: &[
+                r"\breinterpret_cast\b",
+                r"\bconst_cast\b",
+                r"\(\s*void\s*\*\s*\)",
+            ],
         },
         Lang::Scala => Table {
             strong: &[
@@ -108,8 +162,16 @@ fn table(lang: Lang) -> Table {
                 r"\bshouldBe\b",
                 r"\bintercept\[",
             ],
-            weak: &[r"\bassert\s*\(\s*[\w.]+\s*\)", r"\bshould\s+not\s+be\s+null\b"],
-            suppress: &[r"@nowarn", r"scalastyle:off", r"@SuppressWarnings", r"scalafix:off"],
+            weak: &[
+                r"\bassert\s*\(\s*[\w.]+\s*\)",
+                r"\bshould\s+not\s+be\s+null\b",
+            ],
+            suppress: &[
+                r"@nowarn",
+                r"scalastyle:off",
+                r"@SuppressWarnings",
+                r"scalafix:off",
+            ],
             escape: &[r"\.asInstanceOf\[", r":\s*Any\b"],
         },
         Lang::Swift => Table {
@@ -118,16 +180,27 @@ fn table(lang: Lang) -> Table {
                 r"#expect\s*\(.*(==|!=|<|>)",
                 r"#expect\s*\(\s*throws",
             ],
-            weak: &[r"\bXCTAssert(True|False|NotNil|Nil|NoThrow)?\(", r"#expect\s*\(\s*[\w.]+\s*\)", r"#require\("],
+            weak: &[
+                r"\bXCTAssert(True|False|NotNil|Nil|NoThrow)?\(",
+                r"#expect\s*\(\s*[\w.]+\s*\)",
+                r"#require\(",
+            ],
             suppress: &[r"swiftlint:disable"],
-            escape: &[r"\bas!", r"\btry!", r"\bunsafeBitCast\b", r"\bUnsafe(Mutable)?(Raw)?Pointer\b"],
+            escape: &[
+                r"\bas!",
+                r"\btry!",
+                r"\bunsafeBitCast\b",
+                r"\bUnsafe(Mutable)?(Raw)?Pointer\b",
+            ],
         },
         Lang::Dart => Table {
             strong: &[
                 r"\bexpect\s*\(.*,\s*(equals|orderedEquals|unorderedEquals|throwsA|contains|hasLength|closeTo|greaterThan|lessThan|inInclusiveRange)\b",
                 r"\bexpect\s*\(.*,\s*-?[\d'\x22\[][^,]*\)\s*;?\s*$",
             ],
-            weak: &[r"\bexpect\s*\(.*,\s*(isNotNull|isTrue|isFalse|anything|returnsNormally|isNotEmpty|isA<)"],
+            weak: &[
+                r"\bexpect\s*\(.*,\s*(isNotNull|isTrue|isFalse|anything|returnsNormally|isNotEmpty|isA<)",
+            ],
             suppress: &[r"//\s*ignore(_for_file)?:"],
             escape: &[r"\bdynamic\b", r"\bas\s+dynamic\b"],
         },
@@ -172,8 +245,10 @@ fn header(node: Node<'_>, src: &str) -> String {
     let mut prev = node.prev_named_sibling();
     let mut before = Vec::new();
     while let Some(p) = prev {
-        if matches!(p.kind(), "attribute_item" | "attribute_list" | "annotation" | "marker_annotation" | "attribute")
-        {
+        if matches!(
+            p.kind(),
+            "attribute_item" | "attribute_list" | "annotation" | "marker_annotation" | "attribute"
+        ) {
             before.push(text(p, src).to_string());
             prev = p.prev_named_sibling();
         } else {
@@ -205,7 +280,10 @@ fn first_string(node: Node<'_>, src: &str) -> Option<String> {
         if found.is_none() && n.kind().contains("string") && !n.kind().contains("content") {
             let t = text(n, src).trim();
             if t.len() >= 2 {
-                found = Some(t.trim_matches(|c| c == '"' || c == '\'' || c == '`').to_string());
+                found = Some(
+                    t.trim_matches(|c| c == '"' || c == '\'' || c == '`')
+                        .to_string(),
+                );
             }
         }
     });
@@ -244,7 +322,8 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
             (Lang::Rust, "function_item") => {
                 let h = header(n, src);
                 has_annotation(&format!("[{h}"), &["test", "tokio::test", "rstest"]).map(|_| {
-                    let skip = has_annotation(&format!("[{h}"), &["ignore"]).map(|_| "#[ignore]".into());
+                    let skip =
+                        has_annotation(&format!("[{h}"), &["ignore"]).map(|_| "#[ignore]".into());
                     (name, skip)
                 })
             }
@@ -252,13 +331,37 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                 let h = header(n, src);
                 has_annotation(
                     &h,
-                    &["Test", "ParameterizedTest", "RepeatedTest", "Property", "Example", "TestFactory", "TestTemplate"],
+                    &[
+                        "Test",
+                        "ParameterizedTest",
+                        "RepeatedTest",
+                        "Property",
+                        "Example",
+                        "TestFactory",
+                        "TestTemplate",
+                    ],
                 )
-                .map(|_| (name, has_annotation(&h, &["Disabled", "Ignore"]).map(|a| format!("@{a}"))))
+                .map(|_| {
+                    (
+                        name,
+                        has_annotation(&h, &["Disabled", "Ignore"]).map(|a| format!("@{a}")),
+                    )
+                })
             }
             (Lang::CSharp, "method_declaration") => {
                 let h = header(n, src);
-                has_annotation(&h, &["Fact", "Theory", "Test", "TestCase", "TestMethod", "Property"]).map(|_| {
+                has_annotation(
+                    &h,
+                    &[
+                        "Fact",
+                        "Theory",
+                        "Test",
+                        "TestCase",
+                        "TestMethod",
+                        "Property",
+                    ],
+                )
+                .map(|_| {
                     let skip = if Regex::new(r"Skip\s*=").unwrap().is_match(&h) {
                         Some("Skip =".into())
                     } else {
@@ -285,8 +388,14 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                 Some((name, skip))
             }
             (Lang::Ruby, "call") => match call_name(n, src) {
-                Some(c @ ("it" | "specify" | "example" | "scenario" | "test" | "xit" | "xspecify" | "xexample" | "pending")) => {
-                    let skip = c.starts_with('x') || c == "pending" || body.contains(":skip") || body.contains("skip:");
+                Some(
+                    c @ ("it" | "specify" | "example" | "scenario" | "test" | "xit" | "xspecify"
+                    | "xexample" | "pending"),
+                ) => {
+                    let skip = c.starts_with('x')
+                        || c == "pending"
+                        || body.contains(":skip")
+                        || body.contains("skip:");
                     first_string(n, src).map(|t| (t, skip.then(|| c.to_string())))
                 }
                 _ => None,
@@ -299,7 +408,14 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
                     .map(|c| {
                         let args = c[2].trim().to_string();
                         let skip = (args.contains("DISABLED_") || body.contains("GTEST_SKIP"))
-                            .then(|| if args.contains("DISABLED_") { "DISABLED_" } else { "GTEST_SKIP" }.to_string());
+                            .then(|| {
+                                if args.contains("DISABLED_") {
+                                    "DISABLED_"
+                                } else {
+                                    "GTEST_SKIP"
+                                }
+                                .to_string()
+                            });
                         (args, skip)
                     })
             }
@@ -353,11 +469,16 @@ fn units<'t>(lang: Lang, root: Node<'t>, src: &str) -> Vec<Unit<'t>> {
         }
     });
     // Nested matches (a call inside another test) keep only the outermost.
-    let spans: Vec<(usize, usize)> = out.iter().map(|u| (u.node.start_byte(), u.node.end_byte())).collect();
+    let spans: Vec<(usize, usize)> = out
+        .iter()
+        .map(|u| (u.node.start_byte(), u.node.end_byte()))
+        .collect();
     out.into_iter()
         .filter(|u| {
             !spans.iter().any(|&(a, b)| {
-                (a, b) != (u.node.start_byte(), u.node.end_byte()) && a <= u.node.start_byte() && u.node.end_byte() <= b
+                (a, b) != (u.node.start_byte(), u.node.end_byte())
+                    && a <= u.node.start_byte()
+                    && u.node.end_byte() <= b
             })
         })
         .collect()
@@ -398,7 +519,7 @@ fn assertions(lang: Lang, node: Node<'_>, src: &str) -> Vec<Assertion> {
     out
 }
 
-fn strip_comment<'a>(lang: Lang, line: &'a str) -> &'a str {
+fn strip_comment(lang: Lang, line: &str) -> &str {
     let c = lang.comment();
     match line.find(c) {
         Some(i) if !line[..i].contains('"') => &line[..i],
@@ -406,11 +527,7 @@ fn strip_comment<'a>(lang: Lang, line: &'a str) -> &'a str {
     }
 }
 
-pub(super) fn extract(
-    lang: Lang,
-    source: &str,
-    path: &str,
-) -> QedResult<Facts> {
+pub(super) fn extract(lang: Lang, source: &str, path: &str) -> QedResult<Facts> {
     let tree = syntax::parse(source, path)?;
     let root = tree.root_node();
     let lines: Vec<&str> = source.lines().collect();
@@ -421,7 +538,11 @@ pub(super) fn extract(
             for p in &s.properties {
                 facts.properties.push(Property {
                     key: format!("{}/{}", p.function, p.name),
-                    value: format!("{} args={}", normalize(&p.text), p.args_text.clone().unwrap_or_default()),
+                    value: format!(
+                        "{} args={}",
+                        normalize(&p.text),
+                        p.args_text.clone().unwrap_or_default()
+                    ),
                     line: p.line,
                 });
             }
@@ -433,7 +554,11 @@ pub(super) fn extract(
                 });
             }
             for f in &s.t4 {
-                facts.properties.push(Property { key: format!("t4:{f}"), value: String::new(), line: 1 });
+                facts.properties.push(Property {
+                    key: format!("t4:{f}"),
+                    value: String::new(),
+                    line: 1,
+                });
             }
             for t in &s.t5 {
                 facts.properties.push(Property {
@@ -465,7 +590,11 @@ pub(super) fn extract(
             for u in units(lang, root, source) {
                 let n = seen.entry(u.key.clone()).or_insert(0);
                 *n += 1;
-                let key = if *n > 1 { format!("{}#{n}", u.key) } else { u.key.clone() };
+                let key = if *n > 1 {
+                    format!("{}#{n}", u.key)
+                } else {
+                    u.key.clone()
+                };
                 facts.tests.push(TestCase {
                     key,
                     line: start_line(u.node),

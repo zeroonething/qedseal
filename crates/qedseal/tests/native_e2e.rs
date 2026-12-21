@@ -22,17 +22,39 @@ fn repo_root() -> PathBuf {
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .current_dir(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 const SKIP_DIRS: &[&str] = &[
-    "target", "build", ".gradle", "bin", "obj", "_build", ".build", ".dart_tool", "vendor", "deps", ".bsp",
-    "project/target", ".qedseal",
+    "target",
+    "build",
+    ".gradle",
+    "bin",
+    "obj",
+    "_build",
+    ".build",
+    ".dart_tool",
+    "vendor",
+    "deps",
+    ".bsp",
+    "project/target",
+    ".qedseal",
 ];
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -80,11 +102,17 @@ fn required(id: &str) -> bool {
 }
 
 fn have(tool: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
 }
 
 fn dafny() -> bool {
-    have("dafny")
+    let found = have("dafny");
+    assert!(
+        found || std::env::var("QEDSEAL_REQUIRE_DAFNY").map_or(true, |v| v.is_empty()),
+        "QEDSEAL_REQUIRE_DAFNY is set but dafny is not on PATH"
+    );
+    found
 }
 
 struct Repo {
@@ -112,7 +140,11 @@ impl Repo {
         }
         let out = cmd.args(args).output().unwrap();
         let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
-            panic!("{e}: {}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+            panic!(
+                "{e}: {}\n{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
         });
         (out.status.code().unwrap_or(-1), v)
     }
@@ -140,29 +172,64 @@ impl Repo {
 }
 
 fn setup(c: &Case) -> Option<Repo> {
+    if std::env::var("QEDSEAL_SKIP_NATIVE").is_ok() && !required(c.id) {
+        eprintln!("skipping {}: QEDSEAL_SKIP_NATIVE is set", c.id);
+        return None;
+    }
     if !have(c.tool) {
-        assert!(!required(c.id), "QEDSEAL_REQUIRE_NATIVE names {} but `{}` is not on PATH", c.id, c.tool);
+        assert!(
+            !required(c.id),
+            "QEDSEAL_REQUIRE_NATIVE names {} but `{}` is not on PATH",
+            c.id,
+            c.tool
+        );
         eprintln!("skipping {}: `{}` is not on PATH", c.id, c.tool);
         return None;
     }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("repo");
-    copy_dir(&repo_root().join(format!("fixtures/example-{}", c.id)), &root);
-    std::fs::write(root.join(".gitignore"), format!(".qedseal/cache/\n{}\n", c.ignore)).unwrap();
+    copy_dir(
+        &repo_root().join(format!("fixtures/example-{}", c.id)),
+        &root,
+    );
+    std::fs::write(
+        root.join(".gitignore"),
+        format!(".qedseal/cache/\n{}\n", c.ignore),
+    )
+    .unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
     for argv in c.install {
-        let out = std::process::Command::new(argv[0]).args(&argv[1..]).current_dir(&root).output().unwrap();
-        assert!(out.status.success(), "{argv:?}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let out = std::process::Command::new(argv[0])
+            .args(&argv[1..])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{argv:?}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     let root = root.canonicalize().unwrap();
-    let repo = Repo { _dir: dir, root, home: tempfile::tempdir().unwrap(), base: String::new() };
+    let repo = Repo {
+        _dir: dir,
+        root,
+        home: tempfile::tempdir().unwrap(),
+        base: String::new(),
+    };
     repo.commit("fixture");
-    let human = qedseal::crypto::keys::create_approval_key(&repo.home.path().join("keys"), "fixture passphrase").unwrap();
+    let human = qedseal::crypto::keys::create_approval_key(
+        &repo.home.path().join("keys"),
+        "fixture passphrase",
+    )
+    .unwrap();
     let (code, init) = repo.json(&["init", "--no-approval-key"]);
     assert_eq!(code, 0, "{init:#}");
     assert_eq!(init["adapter"], c.id, "{init:#}");
     let cfg_path = repo.root.join("qedseal.config.json");
-    let mut cfg: Value = serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    let mut cfg: Value =
+        serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
     // The toolchain's caches are warm; a clean checkout needs no install
     // unless dependencies live in the project (vendor/, deps/).
     if c.install.is_empty() {
@@ -209,11 +276,21 @@ fn e2e(c: &Case) {
     assert_eq!(cl["specLabel"], "S3", "{cl:#}");
     let t5 = c.model.is_some() && dafny();
     if c.t4 {
-        let t4 = cl["steps"].as_array().unwrap().iter().find(|s| s["tier"] == "T4").unwrap_or_else(|| panic!("no T4 step: {cl:#}"));
+        let t4 = cl["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["tier"] == "T4")
+            .unwrap_or_else(|| panic!("no T4 step: {cl:#}"));
         assert_eq!(t4["verdict"], "accepted", "{}: {cl:#}", c.id);
     }
     if t5 {
-        assert_eq!(step(cl, "differential")["verdict"], "accepted", "{}: {cl:#}", c.id);
+        assert_eq!(
+            step(cl, "differential")["verdict"],
+            "accepted",
+            "{}: {cl:#}",
+            c.id
+        );
         assert_eq!(step(cl, "dafny")["verdict"], "accepted", "{}: {cl:#}", c.id);
         assert_eq!(cl["tier"], "T5", "{cl:#}");
     } else if c.t4 {
@@ -227,7 +304,11 @@ fn e2e(c: &Case) {
         // A signed receipt that re-runs to the same verdicts.
         let (code, r) = repo.json(&["receipt"]);
         assert_eq!(code, 0, "{r:#}");
-        let receipt = r["path"].as_str().or(r["receipt"].as_str()).unwrap().to_string();
+        let receipt = r["path"]
+            .as_str()
+            .or(r["receipt"].as_str())
+            .unwrap()
+            .to_string();
         let (code, ver) = repo.json(&["verify", &receipt]);
         assert_eq!(code, 0, "{}: {ver:#}", c.id);
     }
@@ -248,8 +329,14 @@ const GO: Case = Case {
     spec: "pricing/clamp_qed_test.go",
     model: Some("pricing/clamp.qed.dfy"),
     function: "Clamp",
-    refactor: ("\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x", "\treturn min(x, hi)"),
-    bug: ("\tif x > hi {\n\t\treturn hi\n\t}", "\tif x > hi {\n\t\treturn hi - 1\n\t}"),
+    refactor: (
+        "\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x",
+        "\treturn min(x, hi)",
+    ),
+    bug: (
+        "\tif x > hi {\n\t\treturn hi\n\t}",
+        "\tif x > hi {\n\t\treturn hi - 1\n\t}",
+    ),
     t4: false,
     ignore: "",
     install: &[],
@@ -267,8 +354,14 @@ const RUST: Case = Case {
     spec: "src/pricing.qed.rs",
     model: Some("src/pricing.qed.dfy"),
     function: "clamp",
-    refactor: ("    if x > hi {\n        return hi;\n    }\n    x", "    x.min(hi)"),
-    bug: ("    if x > hi {\n        return hi;\n    }", "    if x > hi {\n        return hi - 1;\n    }"),
+    refactor: (
+        "    if x > hi {\n        return hi;\n    }\n    x",
+        "    x.min(hi)",
+    ),
+    bug: (
+        "    if x > hi {\n        return hi;\n    }",
+        "    if x > hi {\n        return hi - 1;\n    }",
+    ),
     t4: true,
     ignore: "target/",
     install: &[],
@@ -292,7 +385,10 @@ fn a_missing_toolchain_is_could_not_tell() {
     let cl = claim(&v, "Clamp");
     let build = step(cl, "build");
     assert_eq!(build["verdict"], "could-not-tell", "{build:#}");
-    assert!(build["summary"].as_str().unwrap().contains("go.dev"), "{build:#}");
+    assert!(
+        build["summary"].as_str().unwrap().contains("go.dev"),
+        "{build:#}"
+    );
 }
 
 const JAVA: Case = Case {
@@ -324,7 +420,10 @@ const KOTLIN: Case = Case {
     spec: "src/test/kotlin/shop/PricingQedTest.kt",
     model: Some("src/main/kotlin/shop/Pricing.qed.dfy"),
     function: "clamp",
-    refactor: ("    if (x > hi) {\n        return hi\n    }\n    return x", "    return minOf(x, hi)"),
+    refactor: (
+        "    if (x > hi) {\n        return hi\n    }\n    return x",
+        "    return minOf(x, hi)",
+    ),
     bug: ("        return hi\n", "        return hi - 1\n"),
     t4: false,
     ignore: "build/\n.gradle/\n.kotlin/",
@@ -387,7 +486,10 @@ const RUBY: Case = Case {
     spec: "test/qed/lib/shop/pricing.qed.rb",
     model: None,
     function: "Shop.Pricing.clamp",
-    refactor: ("      if x > hi\n        return hi\n      end\n      x", "      [x, hi].min"),
+    refactor: (
+        "      if x > hi\n        return hi\n      end\n      x",
+        "      [x, hi].min",
+    ),
     bug: ("        return hi\n", "        return hi - 1\n"),
     t4: false,
     ignore: "",
@@ -444,7 +546,10 @@ const SCALA: Case = Case {
     spec: "src/test/scala/shop/PricingQedSpec.scala",
     model: Some("src/main/scala/shop/Pricing.qed.dfy"),
     function: "Pricing.clamp",
-    refactor: ("    if (x > hi) {\n      return hi\n    }\n    x", "    math.min(x, hi)"),
+    refactor: (
+        "    if (x > hi) {\n      return hi\n    }\n    x",
+        "    math.min(x, hi)",
+    ),
     bug: ("      return hi\n", "      return hi - 1\n"),
     t4: false,
     ignore: "target/\nproject/target/\nproject/project/\n.bsp/",
@@ -463,7 +568,10 @@ const SWIFT: Case = Case {
     spec: "Tests/ShopTests/Qed/PricingQedTests.swift",
     model: None,
     function: "Pricing.clamp",
-    refactor: ("        if x > hi {\n            return hi\n        }\n        return x", "        return min(x, hi)"),
+    refactor: (
+        "        if x > hi {\n            return hi\n        }\n        return x",
+        "        return min(x, hi)",
+    ),
     bug: ("            return hi\n", "            return hi - 1\n"),
     t4: false,
     ignore: ".build/",
@@ -482,7 +590,10 @@ const DART: Case = Case {
     spec: "test/qed/lib/pricing.qed.dart",
     model: None,
     function: "clamp",
-    refactor: ("  if (x > hi) {\n    return hi;\n  }\n  return x;", "  return x > hi ? hi : x;"),
+    refactor: (
+        "  if (x > hi) {\n    return hi;\n  }\n  return x;",
+        "  return x > hi ? hi : x;",
+    ),
     bug: ("    return hi;", "    return hi - 1;"),
     t4: false,
     ignore: ".dart_tool/",
@@ -501,7 +612,10 @@ const ELIXIR: Case = Case {
     spec: "test/qed/lib/shop/pricing_qed_test.exs",
     model: None,
     function: "Shop.Pricing.clamp",
-    refactor: ("    cond do\n      x < lo -> lo\n      x > hi -> hi\n      true -> x\n    end", "    x |> max(lo) |> min(hi)"),
+    refactor: (
+        "    cond do\n      x < lo -> lo\n      x > hi -> hi\n      true -> x\n    end",
+        "    x |> max(lo) |> min(hi)",
+    ),
     bug: ("      x > hi -> hi\n", "      x > hi -> hi - 1\n"),
     t4: false,
     ignore: "_build/\ndeps/",
@@ -521,22 +635,55 @@ fn draft_is_refused(c: &Case, function: &str, edit: (&str, &str)) {
     assert_eq!(code, 0, "{d:#}");
     let spec = d["specFile"].as_str().unwrap().to_string();
     assert_eq!(spec, c.spec, "{d:#}");
-    let human = qedseal::crypto::keys::load_approval_key(&repo.home.path().join("keys"), "fixture passphrase").unwrap();
+    let human = qedseal::crypto::keys::load_approval_key(
+        &repo.home.path().join("keys"),
+        "fixture passphrase",
+    )
+    .unwrap();
     qedseal::spec::approve::approve_signed(&repo.root, &spec, &human).unwrap();
     repo.edit(c.source, edit.0, edit.1);
     repo.commit("touch the function, with a drafted spec");
     let (_, v) = repo.run();
-    let cl = claim(&v, &format!("{}{function}", if c.function.contains('.') { c.function.rsplit_once('.').unwrap().0.to_string() + "." } else { String::new() }));
-    assert_eq!(step(cl, "properties")["verdict"], "refused", "{}: {cl:#}", c.id);
+    let cl = claim(
+        &v,
+        &format!(
+            "{}{function}",
+            if c.function.contains('.') {
+                c.function.rsplit_once('.').unwrap().0.to_string() + "."
+            } else {
+                String::new()
+            }
+        ),
+    );
+    assert_eq!(
+        step(cl, "properties")["verdict"],
+        "refused",
+        "{}: {cl:#}",
+        c.id
+    );
     assert_eq!(v["verdict"], "refused", "{v:#}");
 }
 
 #[test]
 fn go_draft_is_refused() {
-    draft_is_refused(&GO, "Discount", ("\treturn cents - cents*p/100", "\treturn cents - (cents*p)/100"));
+    draft_is_refused(
+        &GO,
+        "Discount",
+        (
+            "\treturn cents - cents*p/100",
+            "\treturn cents - (cents*p)/100",
+        ),
+    );
 }
 
 #[test]
 fn ruby_draft_is_refused() {
-    draft_is_refused(&RUBY, "discount", ("      cents - (cents * p / 100)", "      cents - ((cents * p) / 100)"));
+    draft_is_refused(
+        &RUBY,
+        "discount",
+        (
+            "      cents - (cents * p / 100)",
+            "      cents - ((cents * p) / 100)",
+        ),
+    );
 }

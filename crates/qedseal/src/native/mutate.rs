@@ -34,7 +34,10 @@ impl Mutant {
         if self.replacement.is_empty() {
             format!("line {}: removed `{}`", self.line, self.from)
         } else {
-            format!("line {}: `{}` -> `{}`", self.line, self.from, self.replacement)
+            format!(
+                "line {}: `{}` -> `{}`",
+                self.line, self.from, self.replacement
+            )
         }
     }
 }
@@ -92,14 +95,21 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
     };
     let mut out: Vec<Mutant> = Vec::new();
     let text_of = |n: Node<'_>| &source[n.byte_range()];
-    let (yes, no) = if lang == Lang::C { ("1", "0") } else { ("true", "false") };
+    let (yes, no) = if lang == Lang::C {
+        ("1", "0")
+    } else {
+        ("true", "false")
+    };
     syntax::walk_all(tree.root_node(), |n| {
         // A branch condition forced true and false.
         if n.is_named()
             && let Some(c) = n.child_by_field_name("condition")
             && {
                 let k = n.kind();
-                k.contains("if") || k.contains("while") || k.contains("conditional") || k.contains("ternary")
+                k.contains("if")
+                    || k.contains("while")
+                    || k.contains("conditional")
+                    || k.contains("ternary")
             }
         {
             let line = c.start_position().row as u32 + 1;
@@ -113,7 +123,11 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
                     out.push(Mutant {
                         start: c.start_byte(),
                         end: c.end_byte(),
-                        replacement: if wrapped { format!("({v})") } else { v.to_string() },
+                        replacement: if wrapped {
+                            format!("({v})")
+                        } else {
+                            v.to_string()
+                        },
                         line,
                         from: super::short_text(t),
                     });
@@ -124,9 +138,10 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
         if n.is_named()
             && n.kind().contains("if")
             && lang != Lang::Elixir
-            && let Some(body) = n
-                .child_by_field_name("consequence")
-                .or_else(|| n.child_by_field_name("body").filter(|b| b.kind() == "compound_statement"))
+            && let Some(body) = n.child_by_field_name("consequence").or_else(|| {
+                n.child_by_field_name("body")
+                    .filter(|b| b.kind() == "compound_statement")
+            })
         {
             let empty_body = if lang == Lang::Ruby { "nil" } else { "{}" };
             let line = body.start_position().row as u32 + 1;
@@ -143,9 +158,15 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
             }
         }
         // Swift's if body has no field: its `statements` emptied.
-        if lang == Lang::Swift && n.kind() == "if_statement" && n.child_by_field_name("consequence").is_none() {
+        if lang == Lang::Swift
+            && n.kind() == "if_statement"
+            && n.child_by_field_name("consequence").is_none()
+        {
             let mut cursor = n.walk();
-            if let Some(body) = n.named_children(&mut cursor).find(|c| c.kind() == "statements") {
+            if let Some(body) = n
+                .named_children(&mut cursor)
+                .find(|c| c.kind() == "statements")
+            {
                 let line = body.start_position().row as u32 + 1;
                 if line >= start && line <= end && !excluded(body) {
                     out.push(Mutant {
@@ -161,8 +182,10 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
         // A returned value replaced by 0 (mutmut's return-value mutant). Where
         // the type is not numeric the mutant does not compile and is unviable.
         if n.is_named()
-            && (matches!(n.kind(), "return_statement" | "return_expression" | "return")
-                || (n.kind() == "control_transfer_statement" && text_of(n).starts_with("return")))
+            && (matches!(
+                n.kind(),
+                "return_statement" | "return_expression" | "return"
+            ) || (n.kind() == "control_transfer_statement" && text_of(n).starts_with("return")))
             && n.named_child_count() == 1
             && let Some(v) = n.named_child(0).map(|v| {
                 // Ruby wraps a returned value in an argument list.
@@ -174,9 +197,21 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
             })
             && {
                 let k = v.kind();
-                ["identifier", "variable", "call", "invocation", "binary", "expression_list", "member_access", "field_access", "selector", "conditional", "ternary"]
-                    .iter()
-                    .any(|w| k.contains(w))
+                [
+                    "identifier",
+                    "variable",
+                    "call",
+                    "invocation",
+                    "binary",
+                    "expression_list",
+                    "member_access",
+                    "field_access",
+                    "selector",
+                    "conditional",
+                    "ternary",
+                ]
+                .iter()
+                .any(|w| k.contains(w))
             }
         {
             let line = v.start_position().row as u32 + 1;
@@ -226,7 +261,10 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
             && n.next_sibling().is_some_and(|x| x.is_named())
             && n.parent().is_some_and(|p| {
                 let k = p.kind();
-                k.contains("unary") || k.contains("prefix") || k.contains("not") || k.contains("negat")
+                k.contains("unary")
+                    || k.contains("prefix")
+                    || k.contains("not")
+                    || k.contains("negat")
             })
         {
             push(&mut out, String::new());
@@ -244,20 +282,30 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
         } && n.is_named()
             && n.parent().is_some_and(|p| {
                 let k = p.kind();
-                k.contains("call") || k.contains("invocation") || k.contains("selector") || k.contains("member") || k.contains("navigation") || k.contains("field")
+                k.contains("call")
+                    || k.contains("invocation")
+                    || k.contains("selector")
+                    || k.contains("member")
+                    || k.contains("navigation")
+                    || k.contains("field")
             })
         {
             push(&mut out, to.to_string());
             return;
         }
         if t == "true" || t == "false" {
-            push(&mut out, if t == "true" { "false" } else { "true" }.to_string());
+            push(
+                &mut out,
+                if t == "true" { "false" } else { "true" }.to_string(),
+            );
             return;
         }
-        if !t.is_empty() && t.len() <= 9 && t.bytes().all(|b| b.is_ascii_digit()) {
-            if let Ok(v) = t.parse::<u64>() {
-                push(&mut out, (v + 1).to_string());
-            }
+        if !t.is_empty()
+            && t.len() <= 9
+            && t.bytes().all(|b| b.is_ascii_digit())
+            && let Ok(v) = t.parse::<u64>()
+        {
+            push(&mut out, (v + 1).to_string());
         }
     });
     out.sort_by_key(|m| (m.start, m.replacement.clone()));
@@ -315,17 +363,23 @@ pub fn run(
         .max(1);
     let lang = tc.lang();
     let file = ws.join(&function.file);
-    let result = |verdict: Verdict, summary: String, details: serde_json::Map<String, serde_json::Value>| {
-        let mut s = step(Tier::T2, "mutation", verdict, summary);
-        s.details = details.into_iter().collect();
-        s.command = Some(RunCommand {
-            argv: vec!["qedseal".into(), "adapter".into(), lang.id().into(), "(mutation)".into()],
-            cwd: ".".into(),
-            timeout_ms: cx.settings.step_timeout_ms,
-        });
-        s.duration_ms = Some(started.elapsed().as_millis() as u64);
-        s
-    };
+    let result =
+        |verdict: Verdict, summary: String, details: serde_json::Map<String, serde_json::Value>| {
+            let mut s = step(Tier::T2, "mutation", verdict, summary);
+            s.details = details.into_iter().collect();
+            s.command = Some(RunCommand {
+                argv: vec![
+                    "qedseal".into(),
+                    "adapter".into(),
+                    lang.id().into(),
+                    "(mutation)".into(),
+                ],
+                cwd: ".".into(),
+                timeout_ms: cx.settings.step_timeout_ms,
+            });
+            s.duration_ms = Some(started.elapsed().as_millis() as u64);
+            s
+        };
     let Ok(original) = std::fs::read_to_string(&file) else {
         return result(
             Verdict::CouldNotTell,
@@ -333,12 +387,23 @@ pub fn run(
             Default::default(),
         );
     };
-    let all = sites(lang, &original, &function.file, function.start_line, function.end_line);
-    let range = format!("{}:{}-{}", function.file, function.start_line, function.end_line);
+    let all = sites(
+        lang,
+        &original,
+        &function.file,
+        function.start_line,
+        function.end_line,
+    );
+    let range = format!(
+        "{}:{}-{}",
+        function.file, function.start_line, function.end_line
+    );
     if all.is_empty() {
         return result(
             Verdict::Skipped,
-            format!("no mutation sites in {range}, so mutation testing says nothing about this function"),
+            format!(
+                "no mutation sites in {range}, so mutation testing says nothing about this function"
+            ),
             Default::default(),
         );
     }
@@ -353,8 +418,12 @@ pub fn run(
     // Baseline: the checks must pass on the unmutated code, and their time
     // sets each mutant's time limit.
     let base_started = Instant::now();
-    let checks: Vec<&Run> = if tc.tests_cover_spec() { vec![&tests] } else { vec![properties, &tests] };
-    for run in checks.iter().copied() {
+    let checks: Vec<&Run> = if tc.tests_cover_spec() {
+        vec![&tests]
+    } else {
+        vec![properties, &tests]
+    };
+    for run in checks.iter() {
         let r = run.exec(ws, budget);
         if r.exit_code != Some(0) {
             return result(
@@ -393,7 +462,7 @@ pub fn run(
                     return Outcome::Unviable;
                 }
             }
-            for run in checks.iter().copied() {
+            for run in checks.iter() {
                 let r = run.exec(ws, limit);
                 if r.timed_out {
                     return Outcome::TimedOut;
@@ -451,14 +520,21 @@ pub fn run(
     if viable == 0 {
         return result(
             Verdict::Skipped,
-            format!("none of the {} mutants of {range} compiled, so mutation testing says nothing about this function", outcomes.len()),
+            format!(
+                "none of the {} mutants of {range} compiled, so mutation testing says nothing about this function",
+                outcomes.len()
+            ),
             details,
         );
     }
     let counted = format!(
         "mutation score {score}% for {range} ({} of {viable} viable mutants killed{})",
         killed + timeouts,
-        if unviable > 0 { format!(", {unviable} unviable") } else { String::new() }
+        if unviable > 0 {
+            format!(", {unviable} unviable")
+        } else {
+            String::new()
+        }
     );
     if score + 1e-9 >= threshold {
         result(
@@ -467,7 +543,9 @@ pub fn run(
             details,
         )
     } else {
-        let mut lines = vec![format!("{counted} is below the threshold of {threshold}%. Survivors:")];
+        let mut lines = vec![format!(
+            "{counted} is below the threshold of {threshold}%. Survivors:"
+        )];
         lines.extend(survivors.iter().take(10).map(|s| format!("  {s}")));
         result(Verdict::Refused, lines.join("\n"), details)
     }
@@ -479,7 +557,10 @@ mod tests {
 
     fn descs(lang: Lang, path: &str, src: &str) -> Vec<String> {
         let n = src.lines().count() as u32;
-        sites(lang, src, path, 1, n).iter().map(|m| m.describe()).collect()
+        sites(lang, src, path, 1, n)
+            .iter()
+            .map(|m| m.describe())
+            .collect()
     }
 
     #[test]
@@ -525,7 +606,13 @@ mod tests {
     #[test]
     fn selection_is_seeded_and_capped() {
         let all: Vec<Mutant> = (0..50)
-            .map(|i| Mutant { start: i, end: i + 1, replacement: "x".into(), line: 1, from: "y".into() })
+            .map(|i| Mutant {
+                start: i,
+                end: i + 1,
+                replacement: "x".into(),
+                line: 1,
+                from: "y".into(),
+            })
             .collect();
         let a = select(all.clone(), 1, 10);
         assert_eq!(a.len(), 10);
@@ -543,23 +630,79 @@ mod condition_tests {
     #[test]
     fn conditions_in_every_language() {
         let cases: &[(Lang, &str, &str)] = &[
-            (Lang::Go, "a.go", "package p\nfunc f(x int) int {\n\tif x < 1 {\n\t\treturn 0\n\t}\n\treturn x\n}\n"),
-            (Lang::Rust, "a.rs", "fn f(x: i64) -> i64 {\n    if x < 1 { 0 } else { x }\n}\n"),
-            (Lang::Java, "A.java", "class A {\n  int f(int x) {\n    if (x < 1) return 0;\n    return x;\n  }\n}\n"),
-            (Lang::Kotlin, "a.kt", "fun f(x: Int): Int {\n    if (x < 1) return 0\n    return x\n}\n"),
-            (Lang::CSharp, "a.cs", "class A {\n  int F(int x) {\n    if (x < 1) return 0;\n    return x;\n  }\n}\n"),
-            (Lang::Php, "a.php", "<?php\nfunction f($x) {\n    if ($x < 1) { return 0; }\n    return $x;\n}\n"),
-            (Lang::Ruby, "a.rb", "def f(x)\n  if x < 1\n    0\n  else\n    x\n  end\nend\n"),
-            (Lang::C, "a.c", "int f(int x) {\n    if (x < 1) return 0;\n    return x;\n}\n"),
-            (Lang::Cpp, "a.cpp", "int f(int x) {\n    if (x < 1) return 0;\n    return x;\n}\n"),
-            (Lang::Scala, "a.scala", "object A {\n  def f(x: Int): Int =\n    if (x < 1) 0 else x\n}\n"),
-            (Lang::Swift, "a.swift", "func f(_ x: Int) -> Int {\n    if x < 1 { return 0 }\n    return x\n}\n"),
-            (Lang::Dart, "a.dart", "int f(int x) {\n  if (x < 1) return 0;\n  return x;\n}\n"),
+            (
+                Lang::Go,
+                "a.go",
+                "package p\nfunc f(x int) int {\n\tif x < 1 {\n\t\treturn 0\n\t}\n\treturn x\n}\n",
+            ),
+            (
+                Lang::Rust,
+                "a.rs",
+                "fn f(x: i64) -> i64 {\n    if x < 1 { 0 } else { x }\n}\n",
+            ),
+            (
+                Lang::Java,
+                "A.java",
+                "class A {\n  int f(int x) {\n    if (x < 1) return 0;\n    return x;\n  }\n}\n",
+            ),
+            (
+                Lang::Kotlin,
+                "a.kt",
+                "fun f(x: Int): Int {\n    if (x < 1) return 0\n    return x\n}\n",
+            ),
+            (
+                Lang::CSharp,
+                "a.cs",
+                "class A {\n  int F(int x) {\n    if (x < 1) return 0;\n    return x;\n  }\n}\n",
+            ),
+            (
+                Lang::Php,
+                "a.php",
+                "<?php\nfunction f($x) {\n    if ($x < 1) { return 0; }\n    return $x;\n}\n",
+            ),
+            (
+                Lang::Ruby,
+                "a.rb",
+                "def f(x)\n  if x < 1\n    0\n  else\n    x\n  end\nend\n",
+            ),
+            (
+                Lang::C,
+                "a.c",
+                "int f(int x) {\n    if (x < 1) return 0;\n    return x;\n}\n",
+            ),
+            (
+                Lang::Cpp,
+                "a.cpp",
+                "int f(int x) {\n    if (x < 1) return 0;\n    return x;\n}\n",
+            ),
+            (
+                Lang::Scala,
+                "a.scala",
+                "object A {\n  def f(x: Int): Int =\n    if (x < 1) 0 else x\n}\n",
+            ),
+            (
+                Lang::Swift,
+                "a.swift",
+                "func f(_ x: Int) -> Int {\n    if x < 1 { return 0 }\n    return x\n}\n",
+            ),
+            (
+                Lang::Dart,
+                "a.dart",
+                "int f(int x) {\n  if (x < 1) return 0;\n  return x;\n}\n",
+            ),
         ];
         for (lang, path, src) in cases {
             let n = src.lines().count() as u32;
-            let d: Vec<String> = sites(*lang, src, path, 1, n).iter().map(|m| m.describe()).collect();
-            assert!(d.iter().any(|m| m.contains("-> `false`") || m.contains("-> `(false)`") || m.contains("-> `(0)`")), "{lang:?}: {d:?}");
+            let d: Vec<String> = sites(*lang, src, path, 1, n)
+                .iter()
+                .map(|m| m.describe())
+                .collect();
+            assert!(
+                d.iter().any(|m| m.contains("-> `false`")
+                    || m.contains("-> `(false)`")
+                    || m.contains("-> `(0)`")),
+                "{lang:?}: {d:?}"
+            );
         }
     }
 }
@@ -570,7 +713,10 @@ mod php_probe {
     #[test]
     fn swift_clamp_sites() {
         let src = "func clamp(_ x: Int, _ lo: Int, _ hi: Int) -> Int {\n    if x < lo {\n        return lo\n    }\n    return min(x, hi)\n}\n";
-        let d: Vec<String> = sites(Lang::Swift, src, "p.swift", 1, 6).iter().map(|m| m.describe()).collect();
+        let d: Vec<String> = sites(Lang::Swift, src, "p.swift", 1, 6)
+            .iter()
+            .map(|m| m.describe())
+            .collect();
         assert!(d.iter().any(|m| m.contains("`lo` -> `0`")), "{d:?}");
         assert!(d.iter().any(|m| m.contains("removed `return lo`")), "{d:?}");
     }
@@ -578,9 +724,15 @@ mod php_probe {
     #[test]
     fn php_clamp_sites() {
         let src = "<?php\nfinal class P {\n    public static function clamp(int $x, int $lo, int $hi): int\n    {\n        if ($x < $lo) {\n            return $lo;\n        }\n        return min($x, $hi);\n    }\n}\n";
-        let d: Vec<String> = sites(Lang::Php, src, "p.php", 1, 10).iter().map(|m| m.describe()).collect();
+        let d: Vec<String> = sites(Lang::Php, src, "p.php", 1, 10)
+            .iter()
+            .map(|m| m.describe())
+            .collect();
         assert!(d.iter().any(|m| m.contains("`$lo` -> `0`")), "{d:?}");
-        assert!(d.iter().any(|m| m.contains("`min($x, $hi)` -> `0`")), "{d:?}");
+        assert!(
+            d.iter().any(|m| m.contains("`min($x, $hi)` -> `0`")),
+            "{d:?}"
+        );
         assert!(d.iter().any(|m| m.contains("-> `{}`")), "{d:?}");
         assert!(d.iter().any(|m| m.contains("`min` -> `max`")), "{d:?}");
     }

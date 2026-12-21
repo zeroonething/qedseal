@@ -51,7 +51,12 @@ pub fn props(
             .iter()
             .find(|f| f.start_line > b.line && f.start_line <= b.end_line.max(b.line + 1))
             .map(|f| f.name.clone())
-            .ok_or_else(|| format!("property \"{}\" in {spec_file} defines no function after its marker", b.name))?;
+            .ok_or_else(|| {
+                format!(
+                    "property \"{}\" in {spec_file} defines no function after its marker",
+                    b.name
+                )
+            })?;
         // Each property gets its own stream, derived from the run seed.
         let salt = u64::from_str_radix(&sha256_hex(&b.name)[..15], 16).unwrap_or(0);
         out.push(RunnerProp {
@@ -77,13 +82,18 @@ pub fn render(a: &Arg, seq: impl Fn(&[String]) -> String, int: impl Fn(i64) -> S
 
 /// An input as shown in a failure line: `1, true, [2, 3]`.
 pub fn shown(args: &[Arg]) -> String {
-    args.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")
+    args.iter()
+        .map(|a| a.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A failure line for the summary: the property's name and the input.
 pub fn describe(output: &str, names: &[String]) -> Option<String> {
     for line in output.lines() {
-        let Some(rest) = line.trim().strip_prefix("QEDPROP\t") else { continue };
+        let Some(rest) = line.trim().strip_prefix("QEDPROP\t") else {
+            continue;
+        };
         let parts: Vec<&str> = rest.splitn(4, '\t').collect();
         let name = parts
             .first()
@@ -92,7 +102,9 @@ pub fn describe(output: &str, names: &[String]) -> Option<String> {
             .cloned()
             .unwrap_or_default();
         return Some(match parts.get(1).copied() {
-            Some("VACUOUS") => format!("property \"{name}\" never ran: every generated input was outside its precondition"),
+            Some("VACUOUS") => format!(
+                "property \"{name}\" never ran: every generated input was outside its precondition"
+            ),
             _ => format!(
                 "property \"{name}\" failed on input ({})",
                 parts.get(3).copied().unwrap_or("").trim()

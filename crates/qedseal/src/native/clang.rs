@@ -29,7 +29,9 @@ fn sh(script: &str) -> Run {
 }
 
 fn configure() -> String {
-    format!("cmake -S . -B {BUILD_DIR} -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null")
+    format!(
+        "cmake -S . -B {BUILD_DIR} -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null"
+    )
 }
 
 /// Shell-quote one word.
@@ -38,7 +40,11 @@ fn q(s: &str) -> String {
 }
 
 fn include_flags(root: &Path, source: &str) -> String {
-    include_dirs(root, source).iter().map(|d| format!("-I{}", q(d))).collect::<Vec<_>>().join(" ")
+    include_dirs(root, source)
+        .iter()
+        .map(|d| format!("-I{}", q(d)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn include_dirs(root: &Path, source: &str) -> Vec<String> {
@@ -57,7 +63,11 @@ fn include_dirs(root: &Path, source: &str) -> Vec<String> {
 
 impl Clang {
     fn compiler(&self) -> &'static str {
-        if self.lang == Lang::Cpp { "c++ -std=c++17" } else { "cc -std=c11" }
+        if self.lang == Lang::Cpp {
+            "c++ -std=c++17"
+        } else {
+            "cc -std=c11"
+        }
     }
 
     fn ext(&self) -> &'static str {
@@ -76,11 +86,25 @@ impl Toolchain for Clang {
             .filter(|f| root.join(f).exists())
             .map(|f| format!("{f} found"))
             .collect();
-        (!found.is_empty(), if found.is_empty() { vec!["no CMakeLists.txt or Makefile".into()] } else { found }, json!({}))
+        (
+            !found.is_empty(),
+            if found.is_empty() {
+                vec!["no CMakeLists.txt or Makefile".into()]
+            } else {
+                found
+            },
+            json!({}),
+        )
     }
 
     fn version_commands(&self, cx: &Cx) -> Vec<(&'static str, Vec<String>)> {
-        let mut v = vec![(if self.lang == Lang::Cpp { "c++" } else { "cc" }, sv(&[if self.lang == Lang::Cpp { "c++" } else { "cc" }, "--version"]))];
+        let mut v = vec![(
+            if self.lang == Lang::Cpp { "c++" } else { "cc" },
+            sv(&[
+                if self.lang == Lang::Cpp { "c++" } else { "cc" },
+                "--version",
+            ]),
+        )];
         if cx.has("CMakeLists.txt") {
             v.push(("cmake", sv(&["cmake", "--version"])));
         }
@@ -111,7 +135,12 @@ impl Toolchain for Clang {
                 )),
             ));
         } else {
-            out.push(step(Tier::T0, "lint", Verdict::Skipped, "no .clang-tidy configuration"));
+            out.push(step(
+                Tier::T0,
+                "lint",
+                Verdict::Skipped,
+                "no .clang-tidy configuration",
+            ));
         }
         out
     }
@@ -121,7 +150,10 @@ impl Toolchain for Clang {
             return Run::argv(t);
         }
         if cx.has("CMakeLists.txt") {
-            sh(&format!("{} && cmake --build {BUILD_DIR} && ctest --test-dir {BUILD_DIR} --output-on-failure", configure()))
+            sh(&format!(
+                "{} && cmake --build {BUILD_DIR} && ctest --test-dir {BUILD_DIR} --output-on-failure",
+                configure()
+            ))
         } else {
             Run::new(&["make", "test"])
         }
@@ -132,19 +164,41 @@ impl Toolchain for Clang {
             .is_ok_and(|r| r.is_match(output))
     }
 
-    fn properties(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, function: &FunctionRef) -> Result<Run, String> {
+    fn properties(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        function: &FunctionRef,
+    ) -> Result<Run, String> {
         let src = std::fs::read_to_string(ws.join(spec_file)).map_err(|e| e.to_string())?;
-        let props = runner::props(&src, spec_file, spec, &function.name, cx.settings.seed, super::runs_for(cx, spec))?;
+        let props = runner::props(
+            &src,
+            spec_file,
+            spec,
+            &function.name,
+            cx.settings.seed,
+            super::runs_for(cx, spec),
+        )?;
         if spec.properties_of(short_name(&function.name)).any(|b| {
-            b.args.as_ref().is_some_and(|a| a.iter().any(|t| matches!(t, ArgType::SeqInt { .. })))
+            b.args
+                .as_ref()
+                .is_some_and(|a| a.iter().any(|t| matches!(t, ArgType::SeqInt { .. })))
         }) {
-            return Err("the C and C++ runner takes int and bool inputs; seq inputs are not supported".into());
+            return Err(
+                "the C and C++ runner takes int and bool inputs; seq inputs are not supported"
+                    .into(),
+            );
         }
         // Prototypes of the property functions, from their definitions.
         let found = crate::scope::functions_in(&src, spec_file).map_err(|e| e.message)?;
         let mut protos = String::new();
         for p in &props {
-            let f = found.iter().find(|f| f.name == p.callable).ok_or("property function not found")?;
+            let f = found
+                .iter()
+                .find(|f| f.name == p.callable)
+                .ok_or("property function not found")?;
             let header = f.text.split('{').next().unwrap_or("").trim();
             protos.push_str(&format!("{header};\n"));
         }
@@ -173,7 +227,8 @@ impl Toolchain for Clang {
             n = props.len()
         );
         let ext = self.ext();
-        std::fs::write(ws.join(format!(".qedseal-props.{ext}")), harness).map_err(|e| e.to_string())?;
+        std::fs::write(ws.join(format!(".qedseal-props.{ext}")), harness)
+            .map_err(|e| e.to_string())?;
         let cc = self.compiler();
         let inc = include_flags(ws, &function.file);
         let out = ".qedseal-props";
@@ -184,7 +239,14 @@ impl Toolchain for Clang {
         )))
     }
 
-    fn t4(&self, cx: &Cx, ws: &Path, spec_file: &str, spec: &NativeSpec, f: &FunctionRef) -> Option<Vec<StepResult>> {
+    fn t4(
+        &self,
+        cx: &Cx,
+        ws: &Path,
+        spec_file: &str,
+        spec: &NativeSpec,
+        f: &FunctionRef,
+    ) -> Option<Vec<StepResult>> {
         if self.lang != Lang::C {
             return None;
         }
@@ -192,23 +254,42 @@ impl Toolchain for Clang {
         let found = crate::scope::functions_in(&src, spec_file).unwrap_or_default();
         let proofs: Vec<String> = spec
             .proofs_of(short_name(&f.name))
-            .filter_map(|b| found.iter().find(|g| g.start_line > b.line && g.start_line <= b.end_line.max(b.line + 1)).map(|g| g.name.clone()))
+            .filter_map(|b| {
+                found
+                    .iter()
+                    .find(|g| g.start_line > b.line && g.start_line <= b.end_line.max(b.line + 1))
+                    .map(|g| g.name.clone())
+            })
             .collect();
         if proofs.is_empty() {
             return Some(vec![step(
                 Tier::T4,
                 "cbmc",
                 Verdict::Refused,
-                format!("{spec_file} opts {} in to T4 but has no `qedseal: proof {}` block with a harness function", f.name, short_name(&f.name)),
+                format!(
+                    "{spec_file} opts {} in to T4 but has no `qedseal: proof {}` block with a harness function",
+                    f.name,
+                    short_name(&f.name)
+                ),
             )]);
         }
-        let inc: Vec<String> = include_dirs(ws, &f.file).iter().map(|d| format!("-I{d}")).collect();
+        let inc: Vec<String> = include_dirs(ws, &f.file)
+            .iter()
+            .map(|d| format!("-I{d}"))
+            .collect();
         let started = std::time::Instant::now();
         let mut argv_shown = Vec::new();
         for proof in &proofs {
             let mut argv = sv(&["cbmc", &f.file, spec_file, "--function", proof]);
             argv.extend(inc.iter().cloned());
-            argv.extend(sv(&["--bounds-check", "--pointer-check", "--div-by-zero-check", "--unwind", "16", "--unwinding-assertions"]));
+            argv.extend(sv(&[
+                "--bounds-check",
+                "--pointer-check",
+                "--div-by-zero-check",
+                "--unwind",
+                "16",
+                "--unwinding-assertions",
+            ]));
             let r = Run::argv(argv.clone()).exec(ws, cx.timeout());
             argv_shown = argv;
             let out = format!("{}\n{}", r.stdout, r.stderr);
@@ -217,7 +298,10 @@ impl Toolchain for Clang {
                 Verdict::CouldNotTell
             } else if out.contains("VERIFICATION SUCCESSFUL") {
                 continue;
-            } else if out.contains("VERIFICATION FAILED") && !failed.is_empty() && failed.iter().all(|l| l.contains("unwinding assertion")) {
+            } else if out.contains("VERIFICATION FAILED")
+                && !failed.is_empty()
+                && failed.iter().all(|l| l.contains("unwinding assertion"))
+            {
                 Verdict::CouldNotTell
             } else if out.contains("VERIFICATION FAILED") {
                 Verdict::Refused
@@ -225,20 +309,50 @@ impl Toolchain for Clang {
                 Verdict::CouldNotTell
             };
             let summary = match verdict {
-                Verdict::Refused => format!("CBMC found a failing input for {} in {proof}:\n{}", f.name, failed.join("\n")),
-                _ if r.timed_out => format!("CBMC did not finish within {}s", cx.settings.step_timeout_ms / 1000),
-                _ if r.spawn_error.is_some() => format!("CBMC could not run: {}. Install it from https://github.com/diffblue/cbmc/releases", r.spawn_error.unwrap_or_default()),
-                _ if !failed.is_empty() => format!("CBMC hit its unwinding bound in {proof} before covering every case"),
+                Verdict::Refused => format!(
+                    "CBMC found a failing input for {} in {proof}:\n{}",
+                    f.name,
+                    failed.join("\n")
+                ),
+                _ if r.timed_out => format!(
+                    "CBMC did not finish within {}s",
+                    cx.settings.step_timeout_ms / 1000
+                ),
+                _ if r.spawn_error.is_some() => format!(
+                    "CBMC could not run: {}. Install it from https://github.com/diffblue/cbmc/releases",
+                    r.spawn_error.unwrap_or_default()
+                ),
+                _ if !failed.is_empty() => {
+                    format!("CBMC hit its unwinding bound in {proof} before covering every case")
+                }
                 _ => format!("CBMC gave no verdict for {proof}:\n{}", tail(out.trim(), 8)),
             };
             let mut s = step(Tier::T4, "cbmc", verdict, summary);
-            s.command = Some(RunCommand { argv: argv_shown, cwd: ".".into(), timeout_ms: cx.settings.step_timeout_ms });
+            s.command = Some(RunCommand {
+                argv: argv_shown,
+                cwd: ".".into(),
+                timeout_ms: cx.settings.step_timeout_ms,
+            });
             s.duration_ms = Some(started.elapsed().as_millis() as u64);
             return Some(vec![s]);
         }
-        let mut s = step(Tier::T4, "cbmc", Verdict::Accepted, format!("CBMC proved {} harness(es) for {}: {}", proofs.len(), f.name, proofs.join(", ")));
+        let mut s = step(
+            Tier::T4,
+            "cbmc",
+            Verdict::Accepted,
+            format!(
+                "CBMC proved {} harness(es) for {}: {}",
+                proofs.len(),
+                f.name,
+                proofs.join(", ")
+            ),
+        );
         s.details.insert("harnesses".into(), json!(proofs));
-        s.command = Some(RunCommand { argv: argv_shown, cwd: ".".into(), timeout_ms: cx.settings.step_timeout_ms });
+        s.command = Some(RunCommand {
+            argv: argv_shown,
+            cwd: ".".into(),
+            timeout_ms: cx.settings.step_timeout_ms,
+        });
         s.duration_ms = Some(started.elapsed().as_millis() as u64);
         Some(vec![s])
     }

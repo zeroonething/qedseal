@@ -4,6 +4,37 @@ All notable changes to QEDseal are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-21
+
+QEDseal now covers 16 languages. Go, Rust, Java, Kotlin, C#, PHP, Ruby, C, C++, Scala, Swift, Dart and Elixir get the same loop as TypeScript and Python, through adapters built into the `qedseal` binary, so there is nothing extra to install from a registry. Each one runs your own compiler, linters and tests, your property library or QEDseal's own property runner, and one shared mutation engine, so a `T2/S3` means the same thing in every language.
+
+### Added
+
+- Built-in adapters for Go, Rust, Java, Kotlin, C#, PHP, Ruby, C, C++, Scala, Swift, Dart and Elixir, run as `qedseal adapter <language>` over adapter protocol v0 ([docs/languages](docs/languages/README.md)). `qedseal init` picks one from go.mod, Cargo.toml, pom.xml, build.gradle, *.csproj, composer.json, Gemfile, CMakeLists.txt, build.sbt, Package.swift, pubspec.yaml or mix.exs, and `qedseal init --adapter <language>` chooses one by hand.
+- T0 runs each language's compiler and the linters the project configures (golangci-lint, clippy, Checkstyle, SpotBugs, detekt, ktlint, .NET analyzers, PHPStan, Psalm, RuboCop, Standard, Sorbet, Steep, clang-tidy, scalafmt, scalafix, SwiftLint, dart analyze, Credo). T1 runs the project's tests.
+- Specs in these languages are ordinary test files in the language's test layout, read through marker comments (`qedseal: property <function> "<name>"`, `qedseal: runs=N t4=<function>`, `qedseal: proof <function>`, `qedseal: t5 <function> args=<types> requires=<precondition>`). Properties use rapid, proptest, jqwik, FsCheck, ScalaCheck or StreamData with the run's seed and run count, and in PHP, Ruby, C, C++, Swift and Dart QEDseal's own property runner, where a property is a plain function returning true or false and QEDseal generates its inputs from the seed for the types the marker declares.
+- One mutation engine for the built-in languages. It mutates only the function's own lines (operators, negations, branch conditions, emptied `if` bodies, returned values, `min` and `max`, booleans and integer literals), picks up to 24 mutants from the seed (`adapterConfig.mutationMaxMutants`), builds and tests each in a temporary copy of the repository, and leaves mutants that do not compile out of the score.
+- T4 with Kani for Rust and CBMC for C, for functions whose spec opts in with a proof harness. Accepted only when every check is proven. A failing input is refused, and an unwinding bound is could-not-tell.
+- T5 for Go, Rust (Dafny's Rust backend is beta), Java, Kotlin, Scala and C#. QEDseal translates the approved model with Dafny and runs a generated harness that compares the shipped function with the model on seeded inputs, skipping inputs outside the marker's `requires=`.
+- Weakening rules for every built-in language from one table: tests removed or skipped (`t.Skip`, `#[ignore]`, `@Disabled`, `Skip =`, `markTestSkipped`, `xit`, `GTEST_SKIP`, `DISABLED_`, `ignore(...)`, `XCTSkip`, `skip:`, `@tag :skip`), fewer or looser assertions, approved properties, proofs or T4 and T5 opt-ins changed or removed, a lower `runs=`, and lint suppressions and type escapes added (`//nolint`, `#[allow]`, `@SuppressWarnings`, `#pragma warning disable`, `@phpstan-ignore`, `rubocop:disable`, `NOLINT`, `@nowarn`, `swiftlint:disable`, `// ignore:`, `credo:disable`, `unsafe`, `interface{}`, `dynamic`, `mixed`, `T.untyped`, `asInstanceOf` and more).
+- `qedseal spec draft` writes a placeholder in each language's spec layout that fails on purpose, and `qedseal doctor` names the toolchain pieces a built-in adapter is missing. A missing compiler, build tool or library is could-not-tell with what to install.
+- `qedseal init` adds `DefaultItemExcludes` for `*.qed.cs` to Directory.Build.props in C# projects, so specs never compile into a shipped assembly.
+- The GitHub Action sets up the toolchain a project's adapter needs when the runner lacks it (Go, Java, sbt, .NET, PHP, Ruby, Elixir, Dart, Swift), plus goimports for Go T5 models, Kani for Rust T4 proofs and CBMC for C T4 proofs, and fetches dependencies that live inside the project (Composer, Bundler, Mix, pub).
+- Fixtures for every language in `fixtures/example-<language>`, each tested end to end in CI with its toolchain.
+- The README is rewritten, with an architecture diagram, the ladder figure, the run flow, the pull request sequence and a language and framework table.
+
+### Changed
+
+- Child tools also receive the environment variables that locate toolchains (JAVA_HOME, GOPATH, CARGO_HOME, DOTNET_ROOT, GEM_HOME and the like). Tokens and cloud credentials are still dropped.
+
+### Known limitations
+
+- PHP, Ruby, C, C++, Swift, Dart and Elixir have no T5, because Dafny cannot translate to them (C++ lacks unbounded integers). C++ and most other languages have no T4 yet.
+- QEDseal's property runner and the T5 harnesses generate ints, bools and lists of ints. Other input types need a property library where the language has one.
+- Mutation testing rebuilds the project for each mutant, so JVM, .NET, Scala and Swift projects take minutes per function. Lower `adapterConfig.mutationMaxMutants` or raise `settings.stepTimeoutMs` when it runs out of time, which is reported as could-not-tell.
+- Some mutants cannot be killed because they do not change behaviour, which is why the threshold stays at 80%.
+- The C and C++ build commands use `sh`, so on Windows they need Git Bash or WSL. The end-to-end tests run on Linux and macOS.
+
 ## [0.5.0] - 2026-12-21
 
 T5 is here. A critical function can have a Dafny model beside it that Dafny proves against its contract, and QEDseal checks the shipped TypeScript or Python function gives the same results as the proven model. A claim that gets there reads `T5/S3`. The proof covers the model, and the differential test is what ties it to the shipped code, so read it that way.
