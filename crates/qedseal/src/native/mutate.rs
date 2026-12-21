@@ -142,10 +142,27 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
                 });
             }
         }
+        // Swift's if body has no field: its `statements` emptied.
+        if lang == Lang::Swift && n.kind() == "if_statement" && n.child_by_field_name("consequence").is_none() {
+            let mut cursor = n.walk();
+            if let Some(body) = n.named_children(&mut cursor).find(|c| c.kind() == "statements") {
+                let line = body.start_position().row as u32 + 1;
+                if line >= start && line <= end && !excluded(body) {
+                    out.push(Mutant {
+                        start: body.start_byte(),
+                        end: body.end_byte(),
+                        replacement: String::new(),
+                        line,
+                        from: super::short_text(text_of(body)),
+                    });
+                }
+            }
+        }
         // A returned value replaced by 0 (mutmut's return-value mutant). Where
         // the type is not numeric the mutant does not compile and is unviable.
         if n.is_named()
-            && matches!(n.kind(), "return_statement" | "return_expression" | "return")
+            && (matches!(n.kind(), "return_statement" | "return_expression" | "return")
+                || (n.kind() == "control_transfer_statement" && text_of(n).starts_with("return")))
             && n.named_child_count() == 1
             && let Some(v) = n.named_child(0).map(|v| {
                 // Ruby wraps a returned value in an argument list.
@@ -213,6 +230,24 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
             })
         {
             push(&mut out, String::new());
+            return;
+        }
+        // min and max swapped where they are called (Stryker's method mutator).
+        if let Some(to) = match t {
+            "min" => Some("max"),
+            "max" => Some("min"),
+            "minOf" => Some("maxOf"),
+            "maxOf" => Some("minOf"),
+            "Min" => Some("Max"),
+            "Max" => Some("Min"),
+            _ => None,
+        } && n.is_named()
+            && n.parent().is_some_and(|p| {
+                let k = p.kind();
+                k.contains("call") || k.contains("invocation") || k.contains("selector") || k.contains("member") || k.contains("navigation") || k.contains("field")
+            })
+        {
+            push(&mut out, to.to_string());
             return;
         }
         if t == "true" || t == "false" {
@@ -309,7 +344,7 @@ pub fn run(
     }
     let total_sites = all.len();
     let chosen = select(all, cx.settings.seed, cap);
-    let mut tests = tc.test_command(cx);
+    let mut tests = tc.test_command_ws(cx);
     tests.env.extend(tc.ws_env(cx));
     let build = tc.build_command(cx).map(|mut b| {
         b.env.extend(tc.ws_env(cx));
@@ -533,11 +568,20 @@ mod condition_tests {
 mod php_probe {
     use super::*;
     #[test]
+    fn swift_clamp_sites() {
+        let src = "func clamp(_ x: Int, _ lo: Int, _ hi: Int) -> Int {\n    if x < lo {\n        return lo\n    }\n    return min(x, hi)\n}\n";
+        let d: Vec<String> = sites(Lang::Swift, src, "p.swift", 1, 6).iter().map(|m| m.describe()).collect();
+        assert!(d.iter().any(|m| m.contains("`lo` -> `0`")), "{d:?}");
+        assert!(d.iter().any(|m| m.contains("removed `return lo`")), "{d:?}");
+    }
+
+    #[test]
     fn php_clamp_sites() {
         let src = "<?php\nfinal class P {\n    public static function clamp(int $x, int $lo, int $hi): int\n    {\n        if ($x < $lo) {\n            return $lo;\n        }\n        return min($x, $hi);\n    }\n}\n";
         let d: Vec<String> = sites(Lang::Php, src, "p.php", 1, 10).iter().map(|m| m.describe()).collect();
         assert!(d.iter().any(|m| m.contains("`$lo` -> `0`")), "{d:?}");
         assert!(d.iter().any(|m| m.contains("`min($x, $hi)` -> `0`")), "{d:?}");
         assert!(d.iter().any(|m| m.contains("-> `{}`")), "{d:?}");
+        assert!(d.iter().any(|m| m.contains("`min` -> `max`")), "{d:?}");
     }
 }

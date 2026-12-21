@@ -436,3 +436,79 @@ const CPP: Case = Case {
 fn cpp_fixture() {
     e2e(&CPP);
 }
+
+const SCALA: Case = Case {
+    id: "scala",
+    tool: "sbt",
+    source: "src/main/scala/shop/Pricing.scala",
+    spec: "src/test/scala/shop/PricingQedSpec.scala",
+    model: Some("src/main/scala/shop/Pricing.qed.dfy"),
+    function: "Pricing.clamp",
+    refactor: ("    if (x > hi) {\n      return hi\n    }\n    x", "    math.min(x, hi)"),
+    bug: ("      return hi\n", "      return hi - 1\n"),
+    t4: false,
+    ignore: "target/\nproject/target/\nproject/project/\n.bsp/",
+    install: &[],
+};
+
+#[test]
+fn scala_fixture() {
+    e2e(&SCALA);
+}
+
+const SWIFT: Case = Case {
+    id: "swift",
+    tool: "swift",
+    source: "Sources/Shop/Pricing.swift",
+    spec: "Tests/ShopTests/Qed/PricingQedTests.swift",
+    model: None,
+    function: "Pricing.clamp",
+    refactor: ("        if x > hi {\n            return hi\n        }\n        return x", "        return min(x, hi)"),
+    bug: ("            return hi\n", "            return hi - 1\n"),
+    t4: false,
+    ignore: ".build/",
+    install: &[],
+};
+
+#[test]
+fn swift_fixture() {
+    e2e(&SWIFT);
+}
+
+const DART: Case = Case {
+    id: "dart",
+    tool: "dart",
+    source: "lib/pricing.dart",
+    spec: "test/qed/lib/pricing.qed.dart",
+    model: None,
+    function: "clamp",
+    refactor: ("  if (x > hi) {\n    return hi;\n  }\n  return x;", "  return x > hi ? hi : x;"),
+    bug: ("    return hi;", "    return hi - 1;"),
+    t4: false,
+    ignore: ".dart_tool/",
+    install: &[&["dart", "pub", "get"]],
+};
+
+#[test]
+fn dart_fixture() {
+    e2e(&DART);
+}
+
+const ELIXIR: Case = Case {
+    id: "elixir",
+    tool: "mix",
+    source: "lib/shop/pricing.ex",
+    spec: "test/qed/lib/shop/pricing_qed_test.exs",
+    model: None,
+    function: "Shop.Pricing.clamp",
+    refactor: ("    cond do\n      x < lo -> lo\n      x > hi -> hi\n      true -> x\n    end", "    x |> max(lo) |> min(hi)"),
+    bug: ("      x > hi -> hi\n", "      x > hi -> hi - 1\n"),
+    t4: false,
+    ignore: "_build/\ndeps/",
+    install: &[&["mix", "deps.get"]],
+};
+
+#[test]
+fn elixir_fixture() {
+    e2e(&ELIXIR);
+}

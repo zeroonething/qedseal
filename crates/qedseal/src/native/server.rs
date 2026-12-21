@@ -220,6 +220,7 @@ fn t2(tc: &dyn Toolchain, cx: &Cx, function: &FunctionRef, spec: &SpecRef) -> Ve
     } else {
         step(Tier::T2, "mutation", Verdict::Skipped, "mutation testing did not run: the properties did not pass")
     };
+    tc.ws_finish(ws.path());
     vec![props, mutation]
 }
 
@@ -243,8 +244,11 @@ fn differential(tc: &dyn Toolchain, cx: &Cx, f: &FunctionRef, s: &SpecRef, model
         Some(Err(why)) => Ok(step(Tier::T3, "differential", Verdict::CouldNotTell, why)),
         Some(Ok(h)) => {
             let mut r = h.run.exec(ws.path(), cx.timeout());
-            if let Some(out) = &h.output {
-                r.stdout = std::fs::read_to_string(out).unwrap_or_default();
+            tc.ws_finish(ws.path());
+            if let Some(out) = &h.output
+                && let Ok(text) = std::fs::read_to_string(out)
+            {
+                r.stdout = text;
             }
             Ok(inputs::judge(&f.name, &model.file, &h, &r, cx.settings.seed, cx.settings.step_timeout_ms))
         }

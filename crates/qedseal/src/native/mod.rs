@@ -15,13 +15,17 @@ pub mod server;
 pub mod workspace;
 
 mod clang;
+mod dart;
 mod dotnet;
+mod elixir;
 pub use dotnet::ensure_spec_exclusion;
 mod go;
 mod jvm;
 mod php;
 mod ruby;
 mod rust_lang;
+mod scala;
+mod swift;
 
 use crate::core::exec::{ExecResult, run_process, tail, tool_verdict};
 use crate::core::syntax::Lang;
@@ -133,6 +137,14 @@ pub trait Toolchain: Sync {
     /// The project's test command (T1, and the mutation kill check).
     fn test_command(&self, cx: &Cx) -> Run;
 
+    /// The test command in a workspace copy (a long-lived build server there).
+    fn test_command_ws(&self, cx: &Cx) -> Run {
+        self.test_command(cx)
+    }
+
+    /// Clean up after work in a workspace copy (stop a build server).
+    fn ws_finish(&self, _ws: &Path) {}
+
     /// Environment for runs in a workspace copy (shared build caches).
     fn ws_env(&self, _cx: &Cx) -> Vec<(String, String)> {
         Vec::new()
@@ -208,7 +220,11 @@ pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
         Lang::Ruby => &ruby::Ruby,
         Lang::C => &clang::C,
         Lang::Cpp => &clang::CPP,
-        _ => return None,
+        Lang::Scala => &scala::Scala,
+        Lang::Swift => &swift::Swift,
+        Lang::Dart => &dart::Dart,
+        Lang::Elixir => &elixir::Elixir,
+        Lang::TypeScript | Lang::Python => return None,
     })
 }
 
