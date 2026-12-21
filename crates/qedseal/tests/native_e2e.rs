@@ -512,3 +512,31 @@ const ELIXIR: Case = Case {
 fn elixir_fixture() {
     e2e(&ELIXIR);
 }
+
+/// A drafted spec fails on purpose until someone writes real properties, even
+/// once a human approved it.
+fn draft_is_refused(c: &Case, function: &str, edit: (&str, &str)) {
+    let Some(repo) = setup(c) else { return };
+    let (code, d) = repo.json(&["spec", "draft", "--function", function, "--file", c.source]);
+    assert_eq!(code, 0, "{d:#}");
+    let spec = d["specFile"].as_str().unwrap().to_string();
+    assert_eq!(spec, c.spec, "{d:#}");
+    let human = qedseal::crypto::keys::load_approval_key(&repo.home.path().join("keys"), "fixture passphrase").unwrap();
+    qedseal::spec::approve::approve_signed(&repo.root, &spec, &human).unwrap();
+    repo.edit(c.source, edit.0, edit.1);
+    repo.commit("touch the function, with a drafted spec");
+    let (_, v) = repo.run();
+    let cl = claim(&v, &format!("{}{function}", if c.function.contains('.') { c.function.rsplit_once('.').unwrap().0.to_string() + "." } else { String::new() }));
+    assert_eq!(step(cl, "properties")["verdict"], "refused", "{}: {cl:#}", c.id);
+    assert_eq!(v["verdict"], "refused", "{v:#}");
+}
+
+#[test]
+fn go_draft_is_refused() {
+    draft_is_refused(&GO, "Discount", ("\treturn cents - cents*p/100", "\treturn cents - (cents*p)/100"));
+}
+
+#[test]
+fn ruby_draft_is_refused() {
+    draft_is_refused(&RUBY, "discount", ("      cents - (cents * p / 100)", "      cents - ((cents * p) / 100)"));
+}

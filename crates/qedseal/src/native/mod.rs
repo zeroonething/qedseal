@@ -484,3 +484,28 @@ pub fn split_top(s: &str) -> Vec<String> {
     out.push(cur);
     out.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()
 }
+
+/// For `qedseal doctor`: the tools a built-in adapter needs that do not run
+/// here, and how to install them. `None` when everything runs.
+pub fn missing_toolchain(lang: Lang, root: &Path, adapter_config: &Value) -> Option<String> {
+    let tc = toolchain(lang)?;
+    let cx = Cx {
+        root: root.to_path_buf(),
+        config: adapter_config.clone(),
+        settings: RunSettings::default(),
+    };
+    let mut missing: Vec<&str> = tc
+        .version_commands(&cx)
+        .into_iter()
+        .filter(|(_, argv)| version_of(&cx, argv).is_none())
+        .map(|(name, _)| name)
+        .collect();
+    // Dafny's Go translation runs goimports.
+    if lang == Lang::Go && version_of(&cx, &sv(&["sh", "-c", "command -v goimports"])).is_none() {
+        let models = crate::scope::git::git(root, &["ls-files", "*.qed.dfy"]).unwrap_or_default();
+        if models.lines().any(|l| !l.trim().is_empty()) {
+            missing.push("goimports (only for T5 models)");
+        }
+    }
+    (!missing.is_empty()).then(|| format!("not found: {}. {}", missing.join(", "), tc.install_hint()))
+}

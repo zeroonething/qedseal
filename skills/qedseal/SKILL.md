@@ -32,17 +32,22 @@ otherwise the CLI with `--json`.
 3. **See what changed.** `qedseal scope --json` and `qedseal spec list --json`.
 4. **Specs.** For a changed function with no spec (S0), run
    `qedseal spec draft --function <name>` and replace the placeholder in the
-   spec file (`*.qed.ts` with fast-check properties, or `*.qed.py` with
+   spec file (`*.qed.ts` with fast-check properties, `*.qed.py` with
    Hypothesis properties: annotated functions under `@spec.property("name")`
-   whose body asserts) that pin down what the function
+   whose body asserts, or in Go, Rust, Java, Kotlin, C#, PHP, Ruby, C, C++,
+   Scala, Swift, Dart and Elixir an ordinary test file whose
+   `qedseal: property <function> "<name>"` marker comments say which function
+   each property covers; see docs/languages) that pin down what the function
    must do: bounds, exact results on small inputs, relationships between
    inputs and outputs, edge cases. Weak properties let mutants survive and T2
    refuses. Then ask the human to approve it. You cannot approve specs. The
    human runs `qedseal spec approve <spec-file>` in a terminal, with their
    passphrase. Commit the spec and `.qedseal/approvals.json`.
    For a critical function the human wants proven (T5), the spec opts it in
-   (`t5: { name: fc.tuple(...) }` in defineSpec's options, or
-   `define_spec(t5={"name": st.tuples(...)})`) and a Dafny model sits beside
+   (`t5: { name: fc.tuple(...) }` in defineSpec's options,
+   `define_spec(t5={"name": st.tuples(...)})`, or a
+   `qedseal: t5 <name> args=<types> requires=<precondition>` marker in the
+   other languages) and a Dafny model sits beside
    the source as `<source>.qed.dfy`. `qedseal spec draft --function <name> --t5`
    writes a model placeholder. Write a top-level Dafny function with the same
    name whose `requires`/`ensures` state the contract and whose body Dafny can

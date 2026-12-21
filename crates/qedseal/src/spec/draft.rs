@@ -46,6 +46,35 @@ pub fn draft(root: &Path, source_file: &str, function: &str) -> QedResult<Draft>
     // Class methods are keyed by their method name inside the spec.
     let key = function.rsplit('.').next().unwrap_or(function);
     let python = Lang::of(source_file) == Some(Lang::Python);
+    if let Some(lang) = Lang::of(source_file).filter(|l| l.is_native()) {
+        let created = !path.exists();
+        let text = if created {
+            super::native_draft::new_file(lang, root, source_file, &spec_file, key)
+        } else {
+            let text = std::fs::read_to_string(&path)?;
+            if parse_spec(&spec_file, &text)?.functions.contains_key(key) {
+                return Ok(Draft {
+                    spec_file,
+                    function: function.to_string(),
+                    created_file: false,
+                    next: format!("{key} already has a spec entry in the file"),
+                    model_file: None,
+                });
+            }
+            super::native_draft::add_to(lang, &text, key)
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, text)?;
+        return Ok(Draft {
+            spec_file,
+            function: function.to_string(),
+            created_file: created,
+            next,
+            model_file: None,
+        });
+    }
     if !path.exists() {
         let import_name = function.split('.').next().unwrap_or(function);
         let text = if python {
@@ -127,7 +156,9 @@ pub fn draft_with_model(root: &Path, source_file: &str, function: &str) -> QedRe
     if !path.exists() {
         std::fs::write(&path, model_placeholder(source_file, key))?;
     }
-    let opt_in = if Lang::of(source_file) == Some(Lang::Python) {
+    let opt_in = if let Some(lang) = Lang::of(source_file).filter(|l| l.is_native()) {
+        super::native_draft::t5_hint(lang, key)
+    } else if Lang::of(source_file) == Some(Lang::Python) {
         format!("define_spec(t5={{\"{key}\": st.tuples(...)}})")
     } else {
         format!("{{ t5: {{ {key}: fc.tuple(...) }} }} as defineSpec's options")

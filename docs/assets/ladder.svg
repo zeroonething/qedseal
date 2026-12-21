@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="470" viewBox="0 0 880 470" role="img" aria-labelledby="title desc">
+  <title id="title">The QEDseal verification ladder</title>
+  <desc id="desc">Seven rungs from T0 (types and lint) to T6 (a kernel-checked proof). Each rung adds stronger evidence that the changed function does what its approved spec says.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .tier { font-size: 20px; font-weight: 700; fill: #ffffff; }
+    .name { font-size: 15px; font-weight: 600; fill: #1f2328; }
+    .what { font-size: 13px; fill: #59636e; }
+    .tag { font-size: 11px; font-weight: 600; }
+    .head { font-size: 13px; font-weight: 600; fill: #59636e; letter-spacing: 0.06em; }
+  </style>
+  <rect width="880" height="470" rx="14" fill="#ffffff"/>
+  <text x="40" y="38" class="head">STRONGER EVIDENCE</text>
+  <path d="M24 440 L24 52" stroke="#8c959f" stroke-width="2" marker-end="url(#up)"/>
+  <defs>
+    <marker id="up" markerWidth="10" markerHeight="10" refX="5" refY="2" orient="auto">
+      <path d="M0 8 L5 0 L10 8" fill="none" stroke="#8c959f" stroke-width="2"/>
+    </marker>
+  </defs>
+
+  <g transform="translate(40,56)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#6e40c9"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T6</text>
+    <text x="84" y="18" class="name">Kernel-checked proof</text>
+    <text x="84" y="37" class="what">An approved, proven contract exported to Lean and checked by its kernel</text>
+    <rect x="700" y="10" width="110" height="22" rx="11" fill="#f6f8fa" stroke="#d0d7de"/>
+    <text x="755" y="25" text-anchor="middle" class="tag" fill="#59636e">planned</text>
+  </g>
+  <g transform="translate(40,110)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#8250df"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T5</text>
+    <text x="84" y="18" class="name">Proven model</text>
+    <text x="84" y="37" class="what">Dafny proves a human-approved model of the function against its contract</text>
+    <rect x="700" y="10" width="110" height="22" rx="11" fill="#fbefff" stroke="#d8b9ff"/>
+    <text x="755" y="25" text-anchor="middle" class="tag" fill="#8250df">opt-in</text>
+  </g>
+  <g transform="translate(40,164)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#0969da"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T4</text>
+    <text x="84" y="18" class="name">Every input</text>
+    <text x="84" y="37" class="what">CrossHair, Kani or CBMC checks the approved properties on all inputs</text>
+    <rect x="700" y="10" width="110" height="22" rx="11" fill="#ddf4ff" stroke="#80ccff"/>
+    <text x="755" y="25" text-anchor="middle" class="tag" fill="#0969da">opt-in</text>
+  </g>
+  <g transform="translate(40,218)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#1a7f37"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T3</text>
+    <text x="84" y="18" class="name">Matches the model</text>
+    <text x="84" y="37" class="what">The shipped function returns what the proven model returns on seeded inputs</text>
+    <rect x="700" y="10" width="110" height="22" rx="11" fill="#dafbe1" stroke="#7ee2a8"/>
+    <text x="755" y="25" text-anchor="middle" class="tag" fill="#1a7f37">with T5</text>
+  </g>
+  <g transform="translate(40,272)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#2da44e"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T2</text>
+    <text x="84" y="18" class="name">Properties and mutation</text>
+    <text x="84" y="37" class="what">Approved properties hold on generated inputs, and mutants of the function die</text>
+  </g>
+  <g transform="translate(40,326)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#bf8700"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T1</text>
+    <text x="84" y="18" class="name">Tests</text>
+    <text x="84" y="37" class="what">The project's own test suite passes</text>
+  </g>
+  <g transform="translate(40,380)">
+    <rect x="0" y="0" width="64" height="44" rx="8" fill="#9a6700"/>
+    <text x="32" y="29" text-anchor="middle" class="tier">T0</text>
+    <text x="84" y="18" class="name">Types and lint</text>
+    <text x="84" y="37" class="what">The compiler, type checker and configured linters pass</text>
+  </g>
+  <text x="440" y="456" text-anchor="middle" class="what">Each claim is a tier plus a spec label (S0 no spec, S1 unapproved, S2 reviewed, S3 approved and signed), like T2/S3.</text>
+</svg>
