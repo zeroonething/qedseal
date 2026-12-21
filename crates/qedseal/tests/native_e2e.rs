@@ -398,3 +398,41 @@ const RUBY: Case = Case {
 fn ruby_fixture() {
     e2e(&RUBY);
 }
+
+const C_LANG: Case = Case {
+    id: "c",
+    tool: "cmake",
+    source: "src/clamp.c",
+    spec: "src/clamp.qed.c",
+    model: None,
+    function: "clamp",
+    refactor: ("    if (x > hi) {", "    if (hi < x) {"),
+    bug: ("        return hi;", "        return hi - 1;"),
+    t4: true,
+    ignore: "",
+    install: &[],
+};
+
+#[test]
+fn c_fixture() {
+    e2e(&C_LANG);
+}
+
+const CPP: Case = Case {
+    id: "cpp",
+    tool: "cmake",
+    source: "src/clamp.cpp",
+    spec: "src/clamp.qed.cpp",
+    model: None,
+    function: "clamp",
+    refactor: ("    if (x > hi) {", "    if (hi < x) {"),
+    bug: ("        return hi;", "        return hi - 1;"),
+    t4: false,
+    ignore: "",
+    install: &[],
+};
+
+#[test]
+fn cpp_fixture() {
+    e2e(&CPP);
+}

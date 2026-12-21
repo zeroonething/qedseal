@@ -157,7 +157,7 @@ pub fn sites(lang: Lang, source: &str, path: &str, start: u32, end: u32) -> Vec<
             })
             && {
                 let k = v.kind();
-                ["identifier", "variable", "call", "invocation", "binary", "expression_list", "member_access", "field_access", "selector"]
+                ["identifier", "variable", "call", "invocation", "binary", "expression_list", "member_access", "field_access", "selector", "conditional", "ternary"]
                     .iter()
                     .any(|w| k.contains(w))
             }

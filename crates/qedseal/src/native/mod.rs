@@ -14,6 +14,7 @@ pub mod runner;
 pub mod server;
 pub mod workspace;
 
+mod clang;
 mod dotnet;
 pub use dotnet::ensure_spec_exclusion;
 mod go;
@@ -205,6 +206,8 @@ pub fn toolchain(lang: Lang) -> Option<&'static dyn Toolchain> {
         Lang::CSharp => &dotnet::DotNet,
         Lang::Php => &php::Php,
         Lang::Ruby => &ruby::Ruby,
+        Lang::C => &clang::C,
+        Lang::Cpp => &clang::CPP,
         _ => return None,
     })
 }
