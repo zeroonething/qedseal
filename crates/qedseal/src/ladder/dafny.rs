@@ -240,6 +240,10 @@ fn target_for(adapter: &str) -> Option<&'static str> {
     match adapter {
         "typescript" => Some("js"),
         "python" => Some("py"),
+        "go" => Some("go"),
+        "java" | "kotlin" | "scala" => Some("java"),
+        "csharp" => Some("cs"),
+        "rust" => Some("rs"),
         _ => None,
     }
 }
@@ -270,20 +274,20 @@ pub fn translate(
         .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     let out = dir.join("model");
     let out_s = out.display().to_string();
+    let mut args = vec![
+        "translate",
+        target,
+        "--no-verify",
+        "--include-runtime",
+        "--allow-warnings",
+    ];
+    if target == "rs" {
+        // Dafny's Rust backend requires it.
+        args.push("--enforce-determinism");
+    }
+    args.extend(["-o", out_s.as_str(), model]);
     let r = run_process(
-        &argv(
-            cfg,
-            &[
-                "translate",
-                target,
-                "--no-verify",
-                "--include-runtime",
-                "--allow-warnings",
-                "-o",
-                out_s.as_str(),
-                model,
-            ],
-        ),
+        &argv(cfg, &args),
         root,
         Duration::from_millis(step_timeout_ms),
         &[],
@@ -294,6 +298,10 @@ pub fn translate(
     }
     let path = match target {
         "js" => dir.join("model.js"),
+        "go" => dir.join("model-go").join("src"),
+        "java" => dir.join("model-java"),
+        "cs" => dir.join("model.cs"),
+        "rs" => dir.join("model-rust"),
         _ => dir.join("model-py"),
     };
     if r.exit_code != Some(0) || !path.exists() {

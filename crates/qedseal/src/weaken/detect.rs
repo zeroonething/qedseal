@@ -8,6 +8,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tree_sitter::Node;
 
+#[path = "native.rs"]
+mod native;
 #[path = "python.rs"]
 mod python;
 
@@ -48,6 +50,8 @@ pub fn compare_file(
     }
     let spec = syntax::is_spec_file(path);
     let test = !spec && syntax::is_test_file(path);
+    // Rust keeps unit tests inside source files.
+    let test_rules = test || (!spec && syntax::Lang::of(path) == Some(syntax::Lang::Rust));
     match (base, head) {
         (None, None) => {}
         (Some(_), None) => {
@@ -77,7 +81,7 @@ pub fn compare_file(
                 path,
                 out: &mut out,
             };
-            if test {
+            if test_rules {
                 cx.tests(&b, &h);
             }
             if spec {
@@ -213,6 +217,12 @@ enum Strength {
 /// | `assert.rejects(p, err)`                                                | `assert.isDefined`, `assert.throws(fn)`                 |
 fn strength(a: &Assertion) -> Strength {
     use Strength::*;
+    if a.matcher.starts_with("native-strong:") {
+        return Strong;
+    }
+    if a.matcher.starts_with("native-weak:") {
+        return Weak;
+    }
     if a.args.iter().any(|t| t.contains("expect.anything()")) {
         return Weak;
     }
@@ -377,7 +387,9 @@ impl Assertion {
     fn display(&self) -> String {
         let not = if self.negated { "not." } else { "" };
         let args = if self.args.is_empty() { "()" } else { "(...)" };
-        if self.matcher.is_empty() {
+        if let Some((_, m)) = self.matcher.split_once(':').filter(|_| self.matcher.starts_with("native-")) {
+            m.to_string()
+        } else if self.matcher.is_empty() {
             "expect(...)".to_string()
         } else if self.matcher.starts_with("assert ") {
             // Python `assert` statements: `assert ==`, `assert (truthy)`.
@@ -426,8 +438,10 @@ impl Facts {
                 snippet,
             }
         };
-        if syntax::Lang::of(path) == Some(syntax::Lang::Python) {
-            return python::extract(source, path, &occ);
+        match syntax::Lang::of(path) {
+            Some(syntax::Lang::Python) => return python::extract(source, path, &occ),
+            Some(lang) if lang.is_native() => return native::extract(lang, source, path),
+            _ => {}
         }
         let tree = syntax::parse(source, path)?;
         let root = tree.root_node();

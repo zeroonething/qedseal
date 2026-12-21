@@ -56,6 +56,12 @@ pub fn functions_in(source: &str, path: &str) -> QedResult<Vec<FoundFunction>> {
     let mut found = Vec::new();
     match Lang::of(path) {
         Some(Lang::Python) => collect_python(tree.root_node(), source, None, &mut found),
+        Some(lang) if lang.is_native() => {
+            collect_native(lang, tree.root_node(), source, None, &mut found);
+            if lang == Lang::Elixir {
+                merge_clauses(&mut found, source);
+            }
+        }
         _ => collect(tree.root_node(), source, None, &mut found),
     }
     found.sort_by_key(|f| f.start_line);
@@ -170,6 +176,205 @@ fn collect_python(
             }
         }
     }
+}
+
+/// `Outer.name`, or `name` at the top level.
+fn qualified(container: Option<&str>, name: &str) -> String {
+    match container {
+        Some(c) => format!("{c}.{name}"),
+        None => name.to_string(),
+    }
+}
+
+/// The name a C or C++ function definition declares, following its
+/// declarator chain (`int *f(void)`, `int Cart::total() const`).
+fn c_declarator_name(node: Node<'_>, source: &str) -> Option<String> {
+    let mut d = node.child_by_field_name("declarator")?;
+    loop {
+        match d.kind() {
+            "identifier" | "field_identifier" | "qualified_identifier" | "destructor_name"
+            | "operator_name" => return Some(syntax::text(d, source).replace("::", ".")),
+            _ => d = d.child_by_field_name("declarator")?,
+        }
+    }
+}
+
+/// The receiver type of a Go method: `func (c *Cart) Total()` -> `Cart`.
+fn go_receiver(node: Node<'_>, source: &str) -> Option<String> {
+    let recv = node.child_by_field_name("receiver")?;
+    let mut ty = None;
+    syntax::walk(recv, |n| {
+        if ty.is_none() && n.kind() == "type_identifier" {
+            ty = Some(syntax::text(n, source).to_string());
+        }
+    });
+    ty
+}
+
+/// The name of a Dart function or method declaration, from its signature.
+fn dart_name(node: Node<'_>, source: &str) -> Option<String> {
+    let mut name = None;
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        let sig = if child.kind() == "method_signature" {
+            let mut c2 = child.walk();
+            child.named_children(&mut c2).next()
+        } else {
+            Some(child)
+        };
+        if let Some(sig) = sig
+            && sig.kind().ends_with("signature")
+            && let Some(n) = name_of(sig, source)
+        {
+            name = Some(n);
+            break;
+        }
+    }
+    name
+}
+
+/// For an Elixir call node: the called identifier (`def`, `defmodule`, ...).
+fn elixir_target<'s>(node: Node<'_>, source: &'s str) -> Option<&'s str> {
+    let t = node.child_by_field_name("target")?;
+    (t.kind() == "identifier").then(|| syntax::text(t, source))
+}
+
+/// The first argument of an Elixir call.
+fn elixir_first_arg(node: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = node.walk();
+    let args = node
+        .named_children(&mut cursor)
+        .find(|c| c.kind() == "arguments")?;
+    let mut c2 = args.walk();
+    args.named_children(&mut c2).next()
+}
+
+/// The function name in an Elixir `def` head: `clamp(x)`, `clamp(x) when ...`, `clamp`.
+fn elixir_def_name(head: Node<'_>, source: &str) -> Option<String> {
+    match head.kind() {
+        "call" => elixir_target(head, source).map(String::from),
+        "identifier" => Some(syntax::text(head, source).to_string()),
+        "binary_operator" => elixir_def_name(head.child_by_field_name("left")?, source),
+        _ => None,
+    }
+}
+
+/// The type name of a Rust `impl` block: `impl<T> Trait for Cart<T>` -> `Cart`.
+fn rust_impl_type(node: Node<'_>, source: &str) -> Option<String> {
+    let t = syntax::text(node.child_by_field_name("type")?, source);
+    let t = t.split('<').next().unwrap_or(t);
+    Some(t.rsplit("::").next().unwrap_or(t).trim().to_string())
+}
+
+/// Functions in the languages served by built-in adapters. Methods are
+/// `Type.method` (nested types `Outer.Inner.method`); Go methods take their
+/// receiver type, Rust methods their `impl` type, Elixir functions their
+/// module. Nested functions are reported under their outer function.
+fn collect_native(
+    lang: Lang,
+    node: Node<'_>,
+    source: &str,
+    container: Option<&str>,
+    found: &mut Vec<FoundFunction>,
+) {
+    let kind = node.kind();
+    let named = || name_of(node, source);
+    // A function: record it and stop descending.
+    let function = match (lang, kind) {
+        (Lang::Go, "function_declaration") => named(),
+        (Lang::Go, "method_declaration") => named().map(|n| match go_receiver(node, source) {
+            Some(r) => format!("{r}.{n}"),
+            None => n,
+        }),
+        (Lang::Rust, "function_item") => named(),
+        (Lang::Java, "method_declaration" | "constructor_declaration") => named(),
+        (Lang::Kotlin, "function_declaration") => named(),
+        (Lang::CSharp, "method_declaration" | "constructor_declaration" | "local_function_statement") => {
+            named()
+        }
+        (Lang::Php, "function_definition" | "method_declaration") => named(),
+        (Lang::Ruby, "method" | "singleton_method") => named(),
+        (Lang::C | Lang::Cpp, "function_definition") => c_declarator_name(node, source),
+        (Lang::Scala, "function_definition") => named(),
+        (Lang::Swift, "function_declaration" | "init_declaration") => {
+            named().or_else(|| (kind == "init_declaration").then(|| "init".to_string()))
+        }
+        (Lang::Dart, "function_declaration" | "method_declaration") => dart_name(node, source),
+        (Lang::Elixir, "call")
+            if matches!(
+                elixir_target(node, source),
+                Some("def" | "defp" | "defmacro" | "defmacrop")
+            ) =>
+        {
+            elixir_first_arg(node).and_then(|h| elixir_def_name(h, source))
+        }
+        _ => None,
+    };
+    if let Some(name) = function {
+        let name = if name.contains('.') && matches!(lang, Lang::C | Lang::Cpp) {
+            name
+        } else {
+            qualified(container, &name)
+        };
+        push(found, name, node, source);
+        return;
+    }
+    // A container: descend with its name.
+    let own: Option<String> = match (lang, kind) {
+        (Lang::Rust, "impl_item") => rust_impl_type(node, source),
+        (Lang::Rust, "trait_item") => named(),
+        (
+            Lang::Java,
+            "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration",
+        ) => named(),
+        (Lang::Kotlin, "class_declaration" | "object_declaration") => named(),
+        (
+            Lang::CSharp,
+            "class_declaration" | "struct_declaration" | "record_declaration"
+            | "interface_declaration",
+        ) => named(),
+        (
+            Lang::Php,
+            "class_declaration" | "trait_declaration" | "interface_declaration" | "enum_declaration",
+        ) => named(),
+        (Lang::Ruby, "class" | "module") => named().map(|n| n.replace("::", ".")),
+        (Lang::Cpp, "class_specifier" | "struct_specifier") => named(),
+        (Lang::Scala, "class_definition" | "object_definition" | "trait_definition") => named(),
+        (Lang::Swift, "class_declaration" | "protocol_declaration") => named(),
+        (Lang::Dart, "class_declaration" | "mixin_declaration" | "extension_declaration") => named(),
+        (Lang::Elixir, "call") if elixir_target(node, source) == Some("defmodule") => {
+            elixir_first_arg(node).map(|a| syntax::text(a, source).to_string())
+        }
+        _ => None,
+    };
+    let next: Option<String> = match &own {
+        Some(o) => Some(qualified(container, o)),
+        None => container.map(String::from),
+    };
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_native(lang, child, source, next.as_deref(), found);
+    }
+}
+
+/// Elixir functions are defined clause by clause; adjacent clauses of one
+/// function count as one function spanning them all.
+fn merge_clauses(found: &mut Vec<FoundFunction>, source: &str) {
+    found.sort_by_key(|f| f.start_line);
+    let lines: Vec<&str> = source.lines().collect();
+    let mut merged: Vec<FoundFunction> = Vec::new();
+    for f in found.drain(..) {
+        if let Some(last) = merged.last_mut()
+            && last.name == f.name
+        {
+            last.end_line = last.end_line.max(f.end_line);
+            let (a, b) = (last.start_line as usize - 1, last.end_line as usize);
+            last.text = lines[a..b.min(lines.len())].join("\n");
+            continue;
+        }
+        merged.push(f);
+    }
+    *found = merged;
 }
 
 fn overlaps(f: &FoundFunction, ranges: &[(u32, u32)]) -> bool {

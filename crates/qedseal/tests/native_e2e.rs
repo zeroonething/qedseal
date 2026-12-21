@@ -1,0 +1,263 @@
+//! End to end for every built-in language adapter, on its fixture
+//! (`fixtures/example-<language>`): `qedseal init` picks the adapter, a
+//! correct refactor of `clamp` climbs the ladder with properties and mutation
+//! testing accepted (and T4/T5 where the language has them), the signed
+//! receipt verifies, and a planted off-by-one is refused.
+//!
+//! Each test needs its language's toolchain. Without it the test says so and
+//! passes, unless QEDSEAL_REQUIRE_NATIVE names the language (or is `all`), as
+//! in CI, where it fails. T5 steps also need `dafny` on PATH.
+
+use assert_cmd::Command;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+const SKIP_DIRS: &[&str] = &[
+    "target", "build", ".gradle", "bin", "obj", "_build", ".build", ".dart_tool", "vendor", "deps", ".bsp",
+    "project/target", ".qedseal",
+];
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name();
+        if e.file_type().unwrap().is_dir() {
+            if SKIP_DIRS.contains(&name.to_string_lossy().as_ref()) {
+                continue;
+            }
+            copy_dir(&e.path(), &to.join(&name));
+        } else {
+            std::fs::copy(e.path(), to.join(&name)).unwrap();
+        }
+    }
+}
+
+/// One language's fixture and the edits the tests make to it.
+struct Case {
+    id: &'static str,
+    /// A program whose presence means the toolchain is installed.
+    tool: &'static str,
+    source: &'static str,
+    spec: &'static str,
+    /// The Dafny model, for languages with T5.
+    model: Option<&'static str>,
+    function: &'static str,
+    /// A correct rewrite of clamp: (from, to).
+    refactor: (&'static str, &'static str),
+    /// A planted off-by-one: (from, to), applied to the base.
+    bug: (&'static str, &'static str),
+    /// T4 opt-in present in the fixture's spec.
+    t4: bool,
+    /// Extra gitignore lines (build output).
+    ignore: &'static str,
+}
+
+fn required(id: &str) -> bool {
+    std::env::var("QEDSEAL_REQUIRE_NATIVE")
+        .is_ok_and(|v| v == "all" || v.split(',').any(|x| x.trim() == id))
+}
+
+fn have(tool: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
+}
+
+fn dafny() -> bool {
+    have("dafny")
+}
+
+struct Repo {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    home: tempfile::TempDir,
+    base: String,
+}
+
+impl Repo {
+    fn qedseal(&self) -> Command {
+        let mut c = Command::cargo_bin("qedseal").unwrap();
+        c.env("QEDSEAL_HOME", self.home.path())
+            .env_remove("QEDSEAL_MCP")
+            .arg("--json")
+            .arg("-C")
+            .arg(&self.root);
+        c
+    }
+
+    fn json_env(&self, args: &[&str], env: &[(&str, &str)]) -> (i32, Value) {
+        let mut cmd = self.qedseal();
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let out = cmd.args(args).output().unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!("{e}: {}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+        });
+        (out.status.code().unwrap_or(-1), v)
+    }
+
+    fn json(&self, args: &[&str]) -> (i32, Value) {
+        self.json_env(args, &[])
+    }
+
+    fn run(&self) -> (i32, Value) {
+        let base = self.base.clone();
+        self.json(&["run", "--base", &base])
+    }
+
+    fn edit(&self, file: &str, from: &str, to: &str) {
+        let p = self.root.join(file);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(text.matches(from).count(), 1, "{file}: {from:?}");
+        std::fs::write(p, text.replace(from, to)).unwrap();
+    }
+
+    fn commit(&self, msg: &str) {
+        git(&self.root, &["add", "-A"]);
+        git(&self.root, &["commit", "-q", "-m", msg]);
+    }
+}
+
+fn setup(c: &Case) -> Option<Repo> {
+    if !have(c.tool) {
+        assert!(!required(c.id), "QEDSEAL_REQUIRE_NATIVE names {} but `{}` is not on PATH", c.id, c.tool);
+        eprintln!("skipping {}: `{}` is not on PATH", c.id, c.tool);
+        return None;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    copy_dir(&repo_root().join(format!("fixtures/example-{}", c.id)), &root);
+    std::fs::write(root.join(".gitignore"), format!(".qedseal/cache/\n{}\n", c.ignore)).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    let root = root.canonicalize().unwrap();
+    let repo = Repo { _dir: dir, root, home: tempfile::tempdir().unwrap(), base: String::new() };
+    repo.commit("fixture");
+    let human = qedseal::crypto::keys::create_approval_key(&repo.home.path().join("keys"), "fixture passphrase").unwrap();
+    let (code, init) = repo.json(&["init", "--no-approval-key"]);
+    assert_eq!(code, 0, "{init:#}");
+    assert_eq!(init["adapter"], c.id, "{init:#}");
+    let cfg_path = repo.root.join("qedseal.config.json");
+    let mut cfg: Value = serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    // The toolchain's caches are warm; a clean checkout needs no install.
+    cfg["verify"]["installCommand"] = Value::Array(Vec::new());
+    std::fs::write(&cfg_path, serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
+    qedseal::spec::approve::approve_signed(&repo.root, c.spec, &human).unwrap();
+    if let Some(m) = c.model {
+        qedseal::spec::approve::approve_signed(&repo.root, m, &human).unwrap();
+    }
+    repo.commit("set up qedseal");
+    let base = git(&repo.root, &["rev-parse", "HEAD"]);
+    Some(Repo { base, ..repo })
+}
+
+fn claim<'a>(v: &'a Value, name: &str) -> &'a Value {
+    v["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["function"]["name"] == name)
+        .unwrap_or_else(|| panic!("no claim for {name}: {v:#}"))
+}
+
+fn step<'a>(c: &'a Value, name: &str) -> &'a Value {
+    c["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["step"] == name)
+        .unwrap_or_else(|| panic!("no step {name}: {c:#}"))
+}
+
+fn e2e(c: &Case) {
+    let Some(repo) = setup(c) else { return };
+    // A correct refactor climbs the ladder.
+    repo.edit(c.source, c.refactor.0, c.refactor.1);
+    repo.commit("refactor clamp");
+    let (code, v) = repo.run();
+    let cl = claim(&v, c.function);
+    for s in ["properties", "mutation"] {
+        assert_eq!(step(cl, s)["verdict"], "accepted", "{}: {s}: {cl:#}", c.id);
+    }
+    assert_eq!(cl["specLabel"], "S3", "{cl:#}");
+    let t5 = c.model.is_some() && dafny();
+    if t5 {
+        assert_eq!(step(cl, "differential")["verdict"], "accepted", "{}: {cl:#}", c.id);
+        assert_eq!(step(cl, "dafny")["verdict"], "accepted", "{}: {cl:#}", c.id);
+        assert_eq!(cl["tier"], "T5", "{cl:#}");
+    } else if c.t4 {
+        assert_eq!(step(cl, "t4")["verdict"], "accepted", "{}: {cl:#}", c.id);
+        assert_eq!(cl["tier"], "T4", "{cl:#}");
+    } else {
+        assert_eq!(cl["tier"], "T2", "{cl:#}");
+    }
+    if c.model.is_none() || t5 {
+        assert_eq!(code, 0, "{v:#}");
+        assert_eq!(v["verdict"], "accepted", "{v:#}");
+        // A signed receipt that re-runs to the same verdicts.
+        let (code, r) = repo.json(&["receipt"]);
+        assert_eq!(code, 0, "{r:#}");
+        let receipt = r["path"].as_str().or(r["receipt"].as_str()).unwrap().to_string();
+        let (code, ver) = repo.json(&["verify", &receipt]);
+        assert_eq!(code, 0, "{}: {ver:#}", c.id);
+    }
+
+    // A planted off-by-one on the base is refused.
+    git(&repo.root, &["checkout", "-q", "-b", "bug", &repo.base]);
+    repo.edit(c.source, c.bug.0, c.bug.1);
+    repo.commit("off by one");
+    let (code, v) = repo.run();
+    assert_eq!(v["verdict"], "refused", "{}: {v:#}", c.id);
+    assert_eq!(code, 1, "{v:#}");
+}
+
+const GO: Case = Case {
+    id: "go",
+    tool: "go",
+    source: "pricing/clamp.go",
+    spec: "pricing/clamp_qed_test.go",
+    model: Some("pricing/clamp.qed.dfy"),
+    function: "Clamp",
+    refactor: ("\tif x > hi {\n\t\treturn hi\n\t}\n\treturn x", "\treturn min(x, hi)"),
+    bug: ("\tif x > hi {\n\t\treturn hi\n\t}", "\tif x > hi {\n\t\treturn hi - 1\n\t}"),
+    t4: false,
+    ignore: "",
+};
+
+#[test]
+fn go_fixture() {
+    e2e(&GO);
+}
+
+#[test]
+fn a_missing_toolchain_is_could_not_tell() {
+    let Some(repo) = setup(&GO) else { return };
+    repo.edit(GO.source, GO.refactor.0, GO.refactor.1);
+    repo.commit("refactor clamp");
+    let base = repo.base.clone();
+    // git stays reachable; the Go toolchain does not.
+    let (code, v) = repo.json_env(&["run", "--base", &base], &[("PATH", "/usr/bin:/bin")]);
+    assert_eq!(v["verdict"], "could-not-tell", "{v:#}");
+    assert_eq!(code, 3, "{v:#}");
+    let cl = claim(&v, "Clamp");
+    let build = step(cl, "build");
+    assert_eq!(build["verdict"], "could-not-tell", "{build:#}");
+    assert!(build["summary"].as_str().unwrap().contains("go.dev"), "{build:#}");
+}

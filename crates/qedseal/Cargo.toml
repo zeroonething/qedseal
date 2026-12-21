@@ -39,6 +39,19 @@ regex = "1"
 sigstore-sign = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf", "browser"] }
 sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs", "tuf"] }
 tree-sitter-python = "0.25.0"
+tree-sitter-go = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-java = "0.23"
+tree-sitter-kotlin-ng = "1.1"
+tree-sitter-c-sharp = "0.25"
+tree-sitter-php = "0.25"
+tree-sitter-ruby = "0.23"
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
+tree-sitter-scala = "0.26"
+tree-sitter-swift = "0.7"
+tree-sitter-dart = "0.3"
+tree-sitter-elixir = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
