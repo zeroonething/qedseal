@@ -350,7 +350,7 @@ jobs:
             { echo; bash .github/contributors.sh section "$previous" "$REF"; } >> notes.md
           fi
           cat notes.md
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           tag_name: ${{ needs.plan.outputs.tag }}
           target_commitish: ${{ needs.plan.outputs.ref }}
